@@ -1,0 +1,64 @@
+#!/bin/sh
+# Starts the MeshTerm interface chosen with /ui (saved in /var/lib/meshterm/ui) or "ui =" in
+# /etc/meshterm.conf. If the graphical dashboard can't start, falls back to the text interface.
+# Right after a software update, if MeshTerm crashes straight away, the previous version is restored.
+DATA=/var/lib/meshterm
+PY=/opt/meshterm/venv/bin/python3
+PENDING=$DATA/update-pending
+# Keep compiled bytecode where the app can write it. /opt/meshterm is root-owned, so without this the program is
+# compiled from source at every start and the process uses more memory (about 9 MB measured) and starts slower. (Also covers the map tile processes.)
+# Fewer malloc arenas and prompt return of freed memory: the app has several threads, and by default each grows its own pool.
+export MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072
+export PYTHONPYCACHEPREFIX="$DATA/pycache"
+"$PY" -m compileall -q /opt/meshterm/meshterm.py /opt/meshterm/meshlite.py /opt/meshterm/meshdash.py /opt/meshterm/webui.py \
+    /opt/meshterm/mapdata.py /opt/meshterm/mapdl.py /opt/meshterm/bugreport.py >/dev/null 2>&1
+log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$DATA/meshterm.log"; }
+
+if [ -f "$PENDING" ]; then
+    fails=$(cat "$DATA/update-fails" 2>/dev/null || echo 0)
+    if [ "$fails" -ge 2 ]; then
+        log "new version keeps crashing - restoring the previous version"
+        rm -f "$DATA/update-fails"
+        sudo -n /opt/meshterm/meshterm-update rollback >> "$DATA/meshterm.log" 2>&1
+        exit 1
+    fi
+    # if this run lasts 2 minutes, the update is good
+    ( sleep 120; rm -f "$PENDING" "$DATA/update-fails" ) &
+fi
+
+run() {
+    start=$(date +%s)
+    "$PY" "$1"
+    rc=$?
+    if [ $rc -ne 0 ] && [ $(( $(date +%s) - start )) -lt 15 ]; then
+        [ -f "$PENDING" ] && echo $(( $(cat "$DATA/update-fails" 2>/dev/null || echo 0) + 1 )) > "$DATA/update-fails"
+        return 99
+    fi
+    return $rc
+}
+
+UI=$(cat "$DATA/ui" 2>/dev/null)
+[ -z "$UI" ] && UI=$(sed -n 's/^[[:space:]]*ui[[:space:]]*=[[:space:]]*//p' /etc/meshterm.conf 2>/dev/null | tail -n1)
+if [ "$UI" = "lite" ] || [ "$UI" = "classic" ] || [ -z "$UI" ]; then
+    run /opt/meshterm/meshlite.py
+    rc=$?
+    if [ $rc -eq 99 ]; then
+        log "classic (light) interface failed to start - falling back to the text screen"
+        run /opt/meshterm/meshterm.py
+        exit $?
+    fi
+    exit $rc
+fi
+if [ "$UI" = "dashboard" ]; then
+    run /opt/meshterm/meshdash.py
+    rc=$?
+    # quick failure (no display, missing libraries): use the text interface instead of a black screen
+    if [ $rc -eq 99 ]; then
+        log "dashboard failed to start - falling back to classic"
+        run /opt/meshterm/meshterm.py
+        exit $?
+    fi
+    exit $rc
+fi
+run /opt/meshterm/meshterm.py
+exit $?

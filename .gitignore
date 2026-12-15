@@ -1,0 +1,28 @@
+# build output, backups, caches
+dist/
+*.bak-*
+*.bak
+__pycache__/
+*.pyc
+# local state and logs
+.processed-reports
+.processed-requests
+watch.log
+# private notification topics (anyone who knows them can read or post)
+alert-url
+report-url
+update-url
+custom-fw-url
+# stray files made by a shell redirect accident (root-owned)
+again.
+is
+missing.
+The
+Run
+Python
+# never commit signing keys or logins
+*.pem
+*.key
+.meshterm-signing/
+'meshcore'
+package

@@ -1,0 +1,34 @@
+MeshTerm Source-Available License
+
+Copyright (c) 2026 The MeshTerm developer. All rights reserved.
+
+This license applies to MeshTerm version 1.8.166 and every later version of
+this software, its source code and its documentation (the "Software").
+Earlier versions that were published under the MIT License stay under that
+license for those versions only.
+
+1. You may
+   a. read and study the source code;
+   b. install and run the Software, as released through the official MeshTerm
+      update channel or built from this repository, for your own use on your
+      own devices;
+   c. keep a private copy of the repository for your own use, and propose
+      changes to the developer (for example by pull request). You give the
+      developer the right to use and include any change you submit.
+
+2. You may not, without the developer's prior written permission
+   a. copy, publish, host, redistribute or share the Software or any part of
+      it, other than as allowed in 1(c) and by the terms that GitHub applies to
+      public repositories (viewing and forking inside GitHub);
+   b. sell, rent, license, or otherwise offer the Software or anything built
+      from it, or use it in a product or service that you charge for;
+   c. create or distribute modified versions or derivative works;
+   d. remove or change this notice or any copyright notice.
+
+3. No warranty. The Software is provided "as is", without warranty of any
+   kind. The developer is not liable for any claim or damage arising from the
+   use of the Software, including damage to radios, data or devices.
+
+4. Ending the license. If you break these terms, your rights under this license
+   end at once. Contact the developer through the issues page of this
+   repository to ask for permission to do anything not listed in section 1.

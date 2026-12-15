@@ -1,0 +1,898 @@
+#!/usr/bin/python3
+"""MeshTerm updater.
+
+  meshterm-update check      is a newer version published? (prints one JSON line; no root needed)
+  meshterm-update install    download, verify and install the latest version (root)
+  meshterm-update usb        install the newest meshterm-update-*.mtu found on a USB stick (root)
+  meshterm-update file F.mtu install that update file (root; reinstalls even the same version - for testing)
+  meshterm-update rollback   go back to the version before the last update (root)
+  meshterm-update wifi X     Wi-Fi: status | scan | connect | forget | saved (connect/forget read JSON on stdin)
+  meshterm-update away X     "away from home" access through Tailscale: status | install | up | down (root)
+
+Updates are signed with the publisher's Ed25519 key. Only an update whose signature matches
+/opt/meshterm/update-key.pub is installed. Messages, contacts, settings and maps (all in
+/var/lib/meshterm) are never touched.
+"""
+import configparser
+import glob
+import hashlib
+import io
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import time
+import urllib.request
+
+APP_DIR = "/opt/meshterm"
+PUBKEY = os.path.join(APP_DIR, "update-key.pub")
+VERSION_FILE = os.path.join(APP_DIR, "VERSION")
+PREV_DIR = os.path.join(APP_DIR, "prev")
+DATA_DIR = "/var/lib/meshterm"
+PENDING = os.path.join(DATA_DIR, "update-pending")
+CONF = "/etc/meshterm.conf"
+UA = "MeshTerm-updater/1 (+offline MeshCore terminal)"
+USB_MNT = "/run/meshterm-usb"
+
+
+def out(**kw):
+    print(json.dumps(kw), flush=True)
+
+
+def progress(msg):
+    out(progress=msg)
+
+
+class Fail(Exception):
+    pass
+
+
+def vtuple(v):
+    try:
+        return tuple(int(p) for p in str(v).strip().lstrip("v").split("."))
+    except ValueError:
+        return (0,)
+
+
+def current_version():
+    try:
+        with open(VERSION_FILE) as f:
+            return f.read().strip()
+    except OSError:
+        pass
+    try:  # fall back to the VERSION constant in the app
+        with open(os.path.join(APP_DIR, "meshterm.py")) as f:
+            for line in f:
+                if line.startswith("VERSION ="):
+                    return line.split("=", 1)[1].strip().strip("\"'")
+    except OSError:
+        pass
+    return "0"
+
+
+def update_url():
+    cp = configparser.ConfigParser()
+    cp.read(CONF)
+    url = cp.get("meshterm", "update_url", fallback="").strip()
+    if not url:
+        try:
+            with open(os.path.join(APP_DIR, "update-url")) as f:
+                url = f.read().strip()
+        except OSError:
+            url = ""
+    return url
+
+
+def fetch(url, limit=200 * 1024 * 1024, timeout=30):
+    req = urllib.request.Request(url, headers={"User-Agent": UA})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        data = r.read(limit + 1)
+    if len(data) > limit:
+        raise Fail("download too large")
+    return data
+
+
+def verify_sig(data: bytes, sig: bytes):
+    """Ed25519 signature check with the openssl tool (always present on Pi OS)."""
+    with tempfile.TemporaryDirectory() as td:
+        m, s = os.path.join(td, "m"), os.path.join(td, "s")
+        with open(m, "wb") as f:
+            f.write(data)
+        with open(s, "wb") as f:
+            f.write(sig)
+        r = subprocess.run(["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-inkey", PUBKEY,
+                            "-in", m, "-sigfile", s], capture_output=True)
+        return r.returncode == 0
+
+
+def read_index(raw: bytes):
+    """latest.json = {"manifest": "<json text>", "sig": "<base64 Ed25519 signature of that text>"}"""
+    import base64
+    try:
+        idx = json.loads(raw.decode("utf-8"))
+        text = idx["manifest"]
+        sig = base64.b64decode(idx["sig"])
+    except Exception:
+        raise Fail("update index is not valid (is the update link right?)")
+    if not verify_sig(text.encode("utf-8"), sig):
+        raise Fail("update signature check FAILED - not installing")
+    return json.loads(text)
+
+
+def check():
+    url = update_url()
+    if not url:
+        raise Fail("no update_url configured")
+    man = read_index(fetch(url, limit=1024 * 1024))
+    cur = current_version()
+    out(ok=True, current=cur, latest=man.get("version"), notes=man.get("notes", ""),
+        date=man.get("date", ""), available=vtuple(man.get("version")) > vtuple(cur),
+        changes=[c for c in man.get("changes", []) if isinstance(c, dict)
+                 and vtuple(c.get("version")) > vtuple(cur)][:30])
+    return man
+
+
+def apt_install(pkgs):
+    missing = []
+    for p in pkgs:
+        r = subprocess.run(["dpkg-query", "-W", "-f=${Status}", p], capture_output=True, text=True)
+        if "install ok installed" not in r.stdout:
+            missing.append(p)
+    if not missing:
+        return
+    progress("Installing system packages: " + " ".join(missing))
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    subprocess.run(["apt-get", "update", "-q"], env=env, capture_output=True, timeout=600)
+    r = subprocess.run(["apt-get", "install", "-y", "-q", "--no-install-recommends"] + missing, env=env,
+                       capture_output=True, text=True, timeout=1800)
+    if r.returncode != 0:
+        raise Fail("couldn't install " + " ".join(missing) + " (needs internet): " + r.stderr.strip()[-200:])
+
+
+def install_bundle(man, bundle: bytes):
+    if hashlib.sha256(bundle).hexdigest() != man.get("bundle_sha256"):
+        raise Fail("update file is damaged (checksum mismatch) - not installing")
+    with tempfile.TemporaryDirectory() as td:
+        with tarfile.open(fileobj=io.BytesIO(bundle), mode="r:gz") as tf:
+            for m in tf.getmembers():
+                if not m.isfile() or "/" in m.name or m.name.startswith("."):
+                    raise Fail(f"unexpected entry in update: {m.name}")
+            tf.extractall(td, filter="data")
+        try:
+            with open(os.path.join(td, "files.json")) as f:
+                files = json.load(f)
+        except Exception:
+            raise Fail("update has no file list")
+        for name, info in files.items():
+            p = os.path.join(td, name)
+            if not os.path.isfile(p) or hashlib.sha256(open(p, "rb").read()).hexdigest() != info["sha256"]:
+                raise Fail(f"update file {name} doesn't match its checksum")
+        apt_install(man.get("apt", []))
+        progress("Backing up the current version")
+        shutil.rmtree(PREV_DIR, ignore_errors=True)
+        os.makedirs(PREV_DIR)
+        for name in list(files) + ["VERSION"]:
+            src = os.path.join(APP_DIR, name)
+            if os.path.isfile(src):
+                shutil.copy2(src, os.path.join(PREV_DIR, name))
+        progress("Installing")
+        for name, info in files.items():
+            dst = os.path.join(APP_DIR, name)
+            tmp = os.path.join(APP_DIR, "." + name + ".new")
+            shutil.copyfile(os.path.join(td, name), tmp)
+            os.chmod(tmp, int(info.get("mode", "644"), 8))
+            os.replace(tmp, dst)
+        hook = os.path.join(td, "post_install.sh")
+        if os.path.isfile(hook):
+            progress("Running post-install steps")
+            r = subprocess.run(["/bin/sh", hook], cwd=td, capture_output=True, text=True, timeout=1800)
+            if r.returncode != 0:
+                restore()
+                raise Fail("post-install step failed, previous version restored: " + r.stderr.strip()[-200:])
+    with open(VERSION_FILE, "w") as f:
+        f.write(man["version"] + "\n")
+    try:
+        with open(PENDING, "w") as f:
+            f.write(f"{man['version']} {int(time.time())}\n")
+        shutil.chown(PENDING, "meshterm", "meshterm")
+    except Exception:
+        pass
+    out(ok=True, installed=man["version"])
+    restart_app()
+
+
+def restart_app():
+    subprocess.run(["systemctl", "--no-block", "restart", "meshterm.service"], capture_output=True)
+
+
+def restore():
+    if not os.path.isdir(PREV_DIR) or not os.listdir(PREV_DIR):
+        raise Fail("no previous version saved")
+    for name in os.listdir(PREV_DIR):
+        dst = os.path.join(APP_DIR, name)
+        tmp = os.path.join(APP_DIR, "." + name + ".new")
+        shutil.copy2(os.path.join(PREV_DIR, name), tmp)
+        os.replace(tmp, dst)
+
+
+def install():
+    url = update_url()
+    if not url:
+        raise Fail("no update_url configured")
+    progress("Checking for the latest version")
+    man = read_index(fetch(url, limit=1024 * 1024))
+    if vtuple(man.get("version")) <= vtuple(current_version()):
+        out(ok=True, msg=f"Already up to date ({current_version()})")
+        return
+    progress(f"Downloading version {man['version']}")
+    install_bundle(man, fetch(man["bundle_url"]))
+
+
+def usb():
+    """Find a USB stick, mount it read-only, install the newest .mtu file on it."""
+    r = subprocess.run(["lsblk", "-J", "-p", "-o", "NAME,TRAN,FSTYPE,MOUNTPOINT,TYPE"], capture_output=True, text=True)
+    devs = []
+
+    def walk(nodes, usb_parent=False):
+        for n in nodes:
+            is_usb = usb_parent or n.get("tran") == "usb"
+            if is_usb and n.get("fstype") and n.get("type") in ("part", "disk"):
+                devs.append(n)
+            walk(n.get("children", []), is_usb)
+    walk(json.loads(r.stdout or "{}").get("blockdevices", []))
+    if not devs:
+        raise Fail("no USB stick found - plug one in with a meshterm-update-*.mtu file on it")
+    best = None
+    os.makedirs(USB_MNT, exist_ok=True)
+    for d in devs:
+        mnt = d.get("mountpoint")
+        mounted_here = False
+        if not mnt:
+            if subprocess.run(["mount", "-o", "ro", d["name"], USB_MNT], capture_output=True).returncode != 0:
+                continue
+            mnt, mounted_here = USB_MNT, True
+        try:
+            for p in glob.glob(os.path.join(mnt, "**", "meshterm-update*.mtu"), recursive=True):
+                data = open(p, "rb").read()
+                with tarfile.open(fileobj=io.BytesIO(data), mode="r") as tf:
+                    idx = tf.extractfile("latest.json").read()
+                    bundle = tf.extractfile("bundle.tar.gz").read()
+                man = read_index(idx)
+                if best is None or vtuple(man["version"]) > vtuple(best[0]["version"]):
+                    best = (man, bundle, p)
+        except Fail:
+            raise
+        except Exception as e:
+            progress(f"skipping unreadable file: {e}")
+        finally:
+            if mounted_here:
+                subprocess.run(["umount", USB_MNT], capture_output=True)
+    if not best:
+        raise Fail("no meshterm-update-*.mtu file on the USB stick")
+    man, bundle, p = best
+    if vtuple(man["version"]) <= vtuple(current_version()):
+        out(ok=True, msg=f"USB has {man['version']}, already running {current_version()}")
+        return
+    progress(f"Installing {man['version']} from {os.path.basename(p)}")
+    install_bundle(man, bundle)
+
+
+def install_file(path):
+    """Install a signed .mtu file from disk (used to try a build on a test Pi before it's published)."""
+    try:
+        data = open(path, "rb").read()
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r") as tf:
+            idx = tf.extractfile("latest.json").read()
+            bundle = tf.extractfile("bundle.tar.gz").read()
+    except Exception as e:
+        raise Fail(f"can't read {path}: {e}")
+    man = read_index(idx)           # checks the signature, same as a downloaded update
+    progress(f"Installing {man['version']} from {os.path.basename(path)}")
+    install_bundle(man, bundle)
+
+
+def rollback():
+    restore()
+    try:
+        ver = open(os.path.join(PREV_DIR, "VERSION")).read().strip()
+    except OSError:
+        ver = "previous"
+    try:
+        os.remove(PENDING)
+    except OSError:
+        pass
+    out(ok=True, msg=f"Rolled back to {ver}")
+    restart_app()
+
+
+# ------------------------------------------------------------- away from home (Tailscale)
+def ts_bin():
+    return shutil.which("tailscale") or ("/usr/bin/tailscale" if os.path.exists("/usr/bin/tailscale") else None)
+
+
+def web_port():
+    cp = configparser.ConfigParser()
+    cp.read([CONF, os.path.join(DATA_DIR, "settings.conf")])
+    try:
+        return int(cp.get("meshterm", "web_port", fallback="8080") or 8080)
+    except ValueError:
+        return 8080
+
+
+def away_state():
+    ts = ts_bin()
+    if not ts:
+        return {"installed": False}
+    r = subprocess.run([ts, "status", "--json"], capture_output=True, text=True, timeout=15)
+    try:
+        j = json.loads(r.stdout or "{}")
+    except ValueError:
+        j = {}
+    me = j.get("Self") or {}
+    dns = (me.get("DNSName") or "").rstrip(".")
+    st = {"installed": True, "state": j.get("BackendState") or "Stopped", "auth_url": j.get("AuthURL") or "",
+          "ips": [ip for ip in (me.get("TailscaleIPs") or []) if "." in ip], "dns": dns,
+          "tailnet": (j.get("CurrentTailnet") or {}).get("Name") or "", "port": web_port()}
+    s = subprocess.run([ts, "serve", "status", "--json"], capture_output=True, text=True, timeout=15)
+    try:
+        sj = json.loads(s.stdout or "{}")
+    except ValueError:
+        sj = {}
+    st["https"] = f"https://{dns}" if dns and (sj.get("TCP") or {}).get("443") else ""
+    st["public"] = bool(st["https"] and any((sj.get("AllowFunnel") or {}).values()))
+    return st
+
+
+def away(sub):
+    ts = ts_bin()
+    if sub == "status":
+        return out(ok=True, **away_state())
+    if os.geteuid() != 0:
+        raise Fail("must run as root (sudo)")
+    if sub == "install":
+        if not ts:
+            progress("Downloading Tailscale...")
+            script = fetch("https://tailscale.com/install.sh", limit=2 * 1024 * 1024)
+            with tempfile.NamedTemporaryFile("wb", suffix=".sh", delete=False) as f:
+                f.write(script)
+            progress("Installing Tailscale (a minute or two)...")
+            r = subprocess.run(["sh", f.name], capture_output=True, text=True, timeout=1500,
+                               env=dict(os.environ, DEBIAN_FRONTEND="noninteractive"))
+            os.remove(f.name)
+            if r.returncode != 0 or not ts_bin():
+                raise Fail("Tailscale didn't install (needs internet): " + (r.stderr or r.stdout).strip()[-200:])
+        subprocess.run(["systemctl", "enable", "--now", "tailscaled"], capture_output=True, timeout=60)
+        return out(ok=True, **away_state())
+    if not ts:
+        raise Fail("Tailscale isn't installed yet")
+    if sub == "up":
+        subprocess.run(["systemctl", "enable", "--now", "tailscaled"], capture_output=True, timeout=60)
+        st = away_state()
+        if st.get("state") != "Running":
+            # waits for the login in the background; the login link shows up in 'status'
+            subprocess.Popen([ts, "up", "--accept-dns=false"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+            for _ in range(20):
+                time.sleep(0.5)
+                st = away_state()
+                if st.get("auth_url") or st.get("state") == "Running":
+                    break
+        if st.get("state") == "Running" and not st.get("public"):
+            # Funnel: a public https://<name>.ts.net address, so any phone browser works with no app.
+            # Needs Funnel allowed on the tailnet; if not, Tailscale answers with a link to allow it.
+            txt = ""
+            try:
+                r = subprocess.run([ts, "funnel", "--bg", "--yes", str(web_port())], capture_output=True, text=True,
+                                   timeout=25)
+                txt = (r.stdout or "") + (r.stderr or "")
+            except subprocess.TimeoutExpired as e:
+                txt = (e.stdout or b"").decode(errors="replace") if isinstance(e.stdout, bytes) else str(e.stdout or "")
+                txt += (e.stderr or b"").decode(errors="replace") if isinstance(e.stderr, bytes) else str(e.stderr or "")
+                subprocess.run([ts, "serve", "reset"], capture_output=True, timeout=15)
+            st = away_state()
+            if not st.get("public"):
+                import re
+                m = re.search(r"https://login\.tailscale\.com/\S+", txt)
+                st["enable_url"] = m.group(0) if m else ""
+                st["error"] = ("Allow Funnel for this Pi in Tailscale (open the link), then press Turn on again"
+                               if m else ("Couldn't make the public address: " + txt.strip()[-160:]) if txt.strip() else "")
+        return out(ok=True, **st)
+    if sub == "down":
+        subprocess.run([ts, "serve", "reset"], capture_output=True, timeout=15)
+        subprocess.run([ts, "down"], capture_output=True, timeout=30)
+        return out(ok=True, **away_state())
+    if sub == "logout":
+        subprocess.run([ts, "serve", "reset"], capture_output=True, timeout=15)
+        subprocess.run([ts, "logout"], capture_output=True, timeout=30)
+        return out(ok=True, **away_state())
+    raise Fail(f"unknown away command {sub}")
+
+
+SCREEN_MODES = {"720": "1280x720@60", "1080": "1920x1080@60", "auto": None}
+
+
+def cmdline_path():
+    for p in ("/boot/firmware/cmdline.txt", "/boot/cmdline.txt"):
+        if os.path.exists(p):
+            return p
+    raise Fail("can't find the boot command line")
+
+
+def screen(mode):
+    """Pin the HDMI resolution (720p is much lighter for a Pi 3) or go back to the monitor's own choice."""
+    path = cmdline_path()
+    line = open(path).read().strip()
+    toks = [t for t in line.split() if not t.startswith("video=HDMI-A-")]
+    cur = "auto"
+    for t in line.split():
+        if t.startswith("video=HDMI-A-1:"):
+            cur = next((k for k, v in SCREEN_MODES.items() if v and t.endswith(":" + v)), "custom")
+    if mode == "status":
+        return out(ok=True, mode=cur)
+    if mode not in SCREEN_MODES:
+        raise Fail(f"unknown screen mode {mode}")
+    if os.geteuid() != 0:
+        raise Fail("must run as root (sudo)")
+    if mode == cur:
+        return out(ok=True, mode=cur, changed=False)
+    if SCREEN_MODES[mode]:
+        toks = [f"video=HDMI-A-1:{SCREEN_MODES[mode]}", f"video=HDMI-A-2:{SCREEN_MODES[mode]}"] + toks
+    if not os.path.exists(path + ".meshterm-orig"):
+        shutil.copy2(path, path + ".meshterm-orig")
+    tmp = path + ".new"
+    with open(tmp, "w") as f:
+        f.write(" ".join(toks) + "\n")
+    os.replace(tmp, path)
+    os.sync()
+    return out(ok=True, mode=mode, changed=True)
+
+
+NMDIR = "/etc/NetworkManager/system-connections"
+
+
+def nm(*args, timeout=30, inp=None):
+    r = subprocess.run(["nmcli"] + list(args), capture_output=True, text=True, timeout=timeout, input=inp)
+    return r.returncode, (r.stdout or "").strip(), (r.stderr or "").strip()
+
+
+def nm_split(line):
+    """Split one nmcli terse line on unescaped colons."""
+    parts, cur, i = [], "", 0
+    while i < len(line):
+        c = line[i]
+        if c == "\\" and i + 1 < len(line):
+            cur += line[i + 1]
+            i += 2
+            continue
+        if c == ":":
+            parts.append(cur)
+            cur = ""
+        else:
+            cur += c
+        i += 1
+    parts.append(cur)
+    return parts
+
+
+def wifi_dev():
+    rc, o, _ = nm("-t", "-f", "DEVICE,TYPE", "dev")
+    for ln in o.splitlines():
+        d = nm_split(ln)
+        if len(d) >= 2 and d[1] == "wifi":
+            return d[0]
+    return ""
+
+
+def wifi_prepare():
+    """Make sure the radio is on and has a regulatory country (a fresh Pi keeps Wi-Fi off until one is set)."""
+    if shutil.which("rfkill"):
+        subprocess.run(["rfkill", "unblock", "wifi"], capture_output=True)
+    try:
+        dom = open("/sys/module/cfg80211/parameters/ieee80211_regdom").read().strip()
+    except OSError:
+        dom = ""
+    if dom in ("", "00") and shutil.which("raspi-config"):
+        cp = configparser.ConfigParser()
+        cp.read(CONF)
+        cc = cp.get("meshterm", "wifi_country", fallback="US").strip().upper() or "US"
+        subprocess.run(["raspi-config", "nonint", "do_wifi_country", cc], capture_output=True, timeout=30)
+    nm("radio", "wifi", "on")
+    dev = ""
+    for _ in range(10):
+        dev = wifi_dev()
+        if dev:
+            break
+        time.sleep(0.5)
+    return dev
+
+
+def wifi_status():
+    rc, o, _ = nm("-t", "-f", "DEVICE,TYPE,STATE,CONNECTION", "dev")
+    wifi, eth = {}, {}
+    for ln in o.splitlines():
+        d = nm_split(ln)
+        if len(d) < 4:
+            continue
+        if d[1] == "wifi":
+            wifi = {"dev": d[0], "state": d[2], "ssid": d[3]}
+        elif d[1] == "ethernet" and d[2] == "connected":
+            eth = {"dev": d[0]}
+    rc, o, _ = nm("radio", "wifi")
+    ip = ""
+    dev = wifi.get("dev") or ""
+    if dev and wifi.get("state") == "connected":
+        rc, o2, _ = nm("-t", "-f", "IP4.ADDRESS", "dev", "show", dev)
+        ip = o2.split(":", 1)[-1].split("/")[0] if o2 else ""
+    online = rc == 0 and any(True for _ in [1]) and bool(wifi.get("state") == "connected" or eth)
+    return dict(present=bool(dev), radio=(o == "enabled"), connected=wifi.get("state") == "connected",
+                ssid=wifi.get("ssid") if wifi.get("state") == "connected" else "", ip=ip,
+                ethernet=bool(eth), online=online)
+
+
+def wifi_saved():
+    rc, o, _ = nm("-t", "-f", "NAME,TYPE", "connection", "show")
+    res = []
+    for ln in o.splitlines():
+        d = nm_split(ln)
+        if len(d) >= 2 and d[1] in ("802-11-wireless", "wifi"):
+            res.append(d[0])
+    return res
+
+
+def wifi(sub):
+    if not shutil.which("nmcli"):
+        raise Fail("this system has no NetworkManager")
+    if sub == "status":
+        return out(ok=True, **wifi_status())
+    if os.geteuid() != 0:
+        raise Fail("must run as root (sudo)")
+    if sub == "off":
+        nm("radio", "wifi", "off")
+        return out(ok=True, **wifi_status())
+    if sub == "on":
+        wifi_prepare()
+        return out(ok=True, **wifi_status())
+    if sub == "single":
+        # one link at a time: cable plugged in and up -> Wi-Fi is disconnected and held off; cable gone -> Wi-Fi allowed again
+        st = wifi_status()
+        dev = wifi_dev()
+        acted = ""
+        if dev and st["radio"]:
+            if st["ethernet"]:
+                nm("dev", "set", dev, "autoconnect", "no")
+                if st["connected"]:
+                    nm("dev", "disconnect", dev, timeout=20)
+                    acted = "wifi-off"
+            else:
+                nm("dev", "set", dev, "autoconnect", "yes")
+                if not st["connected"]:
+                    nm("dev", "connect", dev, timeout=40)
+                    acted = "wifi-on"
+        return out(ok=True, acted=acted, **wifi_status())
+    if sub == "saved":
+        return out(ok=True, saved=wifi_saved())
+    if sub == "scan":
+        dev = wifi_prepare()
+        if not dev:
+            raise Fail("no Wi-Fi adapter found")
+        nm("dev", "wifi", "rescan", "ifname", dev, timeout=20)
+        time.sleep(3)
+        rc, o, e = nm("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY", "dev", "wifi", "list", "ifname", dev)
+        seen = {}
+        for ln in o.splitlines():
+            d = nm_split(ln)
+            if len(d) < 4 or not d[1]:
+                continue
+            n = {"ssid": d[1], "signal": int(d[2] or 0), "secure": bool(d[3].strip()), "inuse": d[0] == "*"}
+            if d[1] not in seen or n["signal"] > seen[d[1]]["signal"]:
+                seen[d[1]] = n
+        nets = sorted(seen.values(), key=lambda n: (not n["inuse"], -n["signal"]))
+        return out(ok=True, networks=nets, saved=wifi_saved())
+    if sub == "connect":
+        try:
+            req = json.loads(sys.stdin.readline() or "{}")
+        except ValueError:
+            req = {}
+        ssid, psk, hidden = req.get("ssid") or "", req.get("psk") or "", bool(req.get("hidden"))
+        if req.get("secure") and not psk:                       # already saved: just bring it up again
+            known = [n for n in wifi_saved() if n in ("meshterm-" + ssid, ssid)]
+            if not known:
+                raise Fail("enter the password")
+            dev = wifi_prepare()
+            if not dev:
+                raise Fail("no Wi-Fi adapter found")
+            progress(f"Connecting to {ssid}...")
+            rc, o, e = nm("connection", "up", known[0], "ifname", dev, timeout=60)
+            if rc != 0:
+                raise Fail("couldn't connect: " + (e or o or "unknown error")[:100])
+            return out(ok=True, **wifi_status())
+        if not ssid or "\n" in ssid or "\n" in psk:
+            raise Fail("enter the network name")
+        if psk and not (8 <= len(psk) <= 63):
+            raise Fail("a Wi-Fi password is 8 to 63 characters")
+        dev = wifi_prepare()
+        if not dev:
+            raise Fail("no Wi-Fi adapter found")
+        import uuid
+        cid = "meshterm-" + ssid
+        path = os.path.join(NMDIR, "meshterm-" + hashlib.sha1(ssid.encode()).hexdigest()[:10] + ".nmconnection")
+        body = ["[connection]", f"id={cid}", f"uuid={uuid.uuid4()}", "type=wifi", "autoconnect=true",
+                "autoconnect-priority=10", "", "[wifi]", "mode=infrastructure", f"ssid={ssid}"]
+        if hidden:
+            body.append("hidden=true")
+        if psk:
+            body += ["", "[wifi-security]", "key-mgmt=wpa-psk", f"psk={psk}"]
+        body += ["", "[ipv4]", "method=auto", "", "[ipv6]", "method=auto", ""]
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write("\n".join(body))
+        nm("connection", "reload")
+        progress(f"Connecting to {ssid}...")
+        rc, o, e = nm("connection", "up", cid, "ifname", dev, timeout=60)
+        if rc != 0:
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+            nm("connection", "reload")
+            msg = (e or o).lower()
+            if "secrets" in msg or "password" in msg or "802.1x" in msg:
+                raise Fail("couldn't join - the password looks wrong")
+            if "no network" in msg or "not found" in msg or "could not be found" in msg:
+                raise Fail("couldn't find that network")
+            raise Fail("couldn't connect: " + (e or o or "unknown error")[:100])
+        return out(ok=True, **wifi_status())
+    if sub == "forget":
+        try:
+            req = json.loads(sys.stdin.readline() or "{}")
+        except ValueError:
+            req = {}
+        name = req.get("name") or ""
+        if name not in wifi_saved():
+            raise Fail("that network isn't saved")
+        nm("connection", "delete", name)
+        return out(ok=True, saved=wifi_saved())
+    raise Fail(f"unknown wifi command {sub}")
+
+
+def _crc16(data, crc=0xFFFF):
+    for b in data:
+        crc = (crc >> 8 & 0x00FF) | (crc << 8 & 0xFF00)
+        crc ^= b
+        crc ^= (crc & 0x00FF) >> 4
+        crc ^= (crc << 8) << 4
+        crc ^= ((crc & 0x00FF) << 4) << 1
+    return crc & 0xFFFF
+
+
+def _slip(data):
+    o = bytearray([0xC0])
+    for b in data:
+        o += b"\xdb\xdc" if b == 0xC0 else b"\xdb\xdd" if b == 0xDB else bytes([b])
+    o.append(0xC0)
+    return bytes(o)
+
+
+class _Dfu:
+    """The Adafruit/Nordic serial update protocol that nRF52 radios (RAK4631, T1000-E, Xiao nRF52...) speak."""
+
+    def __init__(self, port):
+        import termios
+        self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+        a = termios.tcgetattr(self.fd)
+        a[0] = a[1] = a[3] = 0
+        a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL
+        a[4] = a[5] = termios.B115200
+        a[6][termios.VMIN], a[6][termios.VTIME] = 0, 0
+        termios.tcsetattr(self.fd, termios.TCSANOW, a)
+        self.seq = 1
+
+    def close(self):
+        os.close(self.fd)
+
+    def _packet(self, timeout):
+        import select
+        import time as _t
+        buf, started, end = bytearray(), False, _t.time() + timeout
+        while _t.time() < end:
+            if not select.select([self.fd], [], [], 0.2)[0]:
+                continue
+            for b in os.read(self.fd, 256):
+                if b == 0xC0:
+                    if started and buf:
+                        return bytes(buf)
+                    started, buf = True, bytearray()
+                elif started:
+                    buf.append(b)
+        return None
+
+    def send(self, payload, timeout=5):
+        n = len(payload)
+        h = [self.seq | (((self.seq + 1) % 8) << 3) | 0xC0, 14 | ((n & 0xF) << 4), (n & 0xFF0) >> 4]
+        h.append((~sum(h) + 1) & 0xFF)
+        d = bytes(h) + payload
+        c = _crc16(d)
+        d += bytes([c & 0xFF, c >> 8])
+        want = (self.seq + 1) % 8
+        for _ in range(4):
+            os.write(self.fd, _slip(d))
+            p = self._packet(timeout)
+            if p and ((p[0] >> 3) & 7) == want:
+                self.seq = want
+                return
+        raise Fail("the radio stopped answering during the update")
+
+
+def flash(port, path):
+    """Flash an nRF52 radio with a MeshCore .zip: a 1200 baud touch restarts it into its serial update mode, the
+    firmware is sent over USB, and it restarts on the new version. Settings, contacts and identity are kept."""
+    import glob as _g
+    import struct
+    import termios
+    import time as _t
+    import zipfile
+    if not (port.startswith("/dev/serial/by-id/") or port.startswith("/dev/ttyACM") or port == "/dev/meshradio"):
+        raise Fail("that doesn't look like a radio port")
+    real = os.path.realpath(port)
+    if not os.path.exists(real):
+        raise Fail("the radio isn't connected")
+    # What is in the package: normal firmware ("application"), or a bootloader update (SoftDevice + bootloader
+    # together, or the bootloader alone) - the same serial protocol, only the start packet's mode differs.
+    mode, sd_sz, bl_sz, kind = 4, 0, 0, "app"
+    try:
+        z = zipfile.ZipFile(path)
+        mf = json.loads(z.read("manifest.json"))["manifest"]
+        parts = {k for k in mf if k != "dfu_version"}
+        if parts == {"application"}:
+            man = mf["application"]
+        elif parts == {"softdevice_bootloader"}:
+            man, mode, kind = mf["softdevice_bootloader"], 3, "bootloader"
+            sd_sz, bl_sz = int(man["sd_size"]), int(man["bl_size"])
+        elif parts == {"bootloader"}:
+            man, mode, kind = mf["bootloader"], 2, "bootloader"
+            bl_sz = int(man.get("bl_size") or len(z.read(man["bin_file"])))
+        else:
+            raise ValueError("unsupported package")
+        app, dat = z.read(man["bin_file"]), z.read(man["dat_file"])
+    except Exception:
+        raise Fail("that isn't a valid firmware file")
+    if not 50000 < len(app) < 800000 or len(dat) > 64:
+        raise Fail("that firmware file looks wrong, so nothing was written")
+    if kind == "bootloader" and sd_sz + bl_sz != len(app) and mode == 3:
+        raise Fail("that bootloader package looks wrong, so nothing was written")
+    app_len = 0 if kind == "bootloader" else len(app)
+    # refuse a build made for a different board (a RAK3401 build onto a RAK4631, say) before anything is touched
+    prod = ""
+    d0 = os.path.realpath("/sys/class/tty/%s/device" % os.path.basename(real))
+    for _i in range(5):
+        d0 = os.path.dirname(d0)
+        try:
+            prod = open(os.path.join(d0, "product")).read().strip()
+            break
+        except OSError:
+            continue
+    nm = os.path.basename(path).upper()
+    if kind == "bootloader":
+        # a bootloader written to the wrong board can leave it dead: refuse if the radio says it is something else
+        want = next((t for t in ("RAK4631", "RAK3401", "XIAO") if t in nm.replace("_", "")), None)
+        if not want:
+            raise Fail("this bootloader isn't one MeshTerm knows how to check, so nothing was written")
+        up = prod.upper().replace("_", "").replace(" ", "")
+        if want not in up and any(t in up for t in ("RAK", "XIAO", "HELTEC", "T1000", "WIO", "TECHO", "WISMESH")):
+            raise Fail(f"this bootloader is for the {want}, but that radio is a '{prod}'. Nothing was written")
+    for tok, other in (("3401", "4631"), ("4631", "3401")):
+        if tok in nm and other in prod.upper() and tok not in prod.upper():
+            raise Fail(f"this firmware is for the RAK{tok}, but that radio is a '{prod}'. Nothing was written. Pick the other radio")
+    before = set(_g.glob("/dev/serial/by-id/*"))
+    progress("Restarting the radio into its update mode")
+    fd = os.open(real, os.O_RDWR | os.O_NOCTTY)
+    try:
+        a = termios.tcgetattr(fd)
+        a[4] = a[5] = termios.B1200
+        termios.tcsetattr(fd, termios.TCSANOW, a)
+    finally:
+        os.close(fd)                      # closing at 1200 baud is the "enter update mode" signal
+    _t.sleep(3)
+    dev = None
+    for i in range(40):
+        new = set(_g.glob("/dev/serial/by-id/*")) - before
+        if new:
+            dev = sorted(new)[0]          # the radio came back under its update-mode name
+            break
+        if i >= 16 and os.path.exists(real):
+            dev = port                    # it never restarted: it may already be in update mode
+            break
+        _t.sleep(0.5)
+    if not dev:
+        raise Fail("the radio didn't enter its update mode. Unplug it, plug it back in, and try again")
+    _t.sleep(2)
+    progress("Clearing the old firmware area (about 15 seconds). Settings and contacts are kept")
+    d = _Dfu(dev)
+    try:
+        d.send(struct.pack("<IIIII", 3, mode, sd_sz, bl_sz, app_len), timeout=15)
+        _t.sleep(max(0.5, (len(app) // 4096 + 1) * 0.0897) + 2)
+        d.send(struct.pack("<I", 1) + dat + b"\x00\x00")
+        last = -1
+        for i in range(0, len(app), 512):
+            d.send(struct.pack("<I", 4) + app[i:i + 512], timeout=10)
+            if (i // 512) % 8 == 7:
+                _t.sleep(0.1024)          # one flash page written
+            pct = i * 100 // len(app) // 10 * 10
+            if pct != last:
+                last = pct
+                progress(f"Writing the new {'bootloader' if kind == 'bootloader' else 'firmware'}: {pct}%")
+        _t.sleep(1)
+        try:
+            d.send(struct.pack("<I", 5), timeout=10)
+        except (Fail, OSError):
+            pass                          # the radio restarts as soon as it accepts this
+    finally:
+        try:
+            d.close()
+        except OSError:
+            pass
+    if kind == "bootloader":              # the new bootloader is copied into place after the last packet: leave it alone
+        progress("Installing the bootloader - do not unplug (about 20 seconds)")
+        _t.sleep(((len(app) // 4096) + 1) * (0.0897 + 0.1024) + 6)
+    progress("The radio is restarting")
+    for _ in range(80 if kind == "app" else 160):           # up to ~40 s (80 s for a bootloader) to come back
+        _t.sleep(0.5)
+        others = before - {port}          # any other radios plugged in stay as they were
+        g = set(_g.glob("/dev/serial/by-id/*")) - others - {dev}
+        if g:
+            _t.sleep(2)
+            out(ok=True, flashed=os.path.basename(path), kind=kind)
+            return
+    raise Fail("the radio didn't come back after the update. Unplug it, wait 10 seconds and plug it back in. If it still isn't found, double-tap its reset button (a drive or update-mode port should appear) and flash again; otherwise it needs a hardware programmer")
+
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "check"
+    try:
+        if cmd == "check":
+            check()
+        elif cmd == "away":
+            away(sys.argv[2] if len(sys.argv) > 2 else "status")
+        elif cmd == "wifi":
+            wifi(sys.argv[2] if len(sys.argv) > 2 else "status")
+        elif cmd == "screen":
+            screen(sys.argv[2] if len(sys.argv) > 2 else "status")
+        elif cmd == "fwcustom":
+            man = read_index(fetch(sys.argv[2], limit=1024 * 1024))
+            out(ok=True, **{k: man.get(k) for k in ("name", "version", "date", "notes", "boards")})
+        elif cmd == "flash":
+            if os.geteuid() != 0:
+                raise Fail("must run as root (sudo)")
+            if len(sys.argv) < 4:
+                raise Fail("usage: meshterm-update flash PORT FILE.uf2")
+            flash(sys.argv[2], sys.argv[3])
+        elif cmd in ("install", "usb", "rollback", "file"):
+            if os.geteuid() != 0:
+                raise Fail("must run as root (sudo)")
+            fd = os.open("/run/meshterm-update.lock", os.O_CREAT | os.O_RDWR)
+            import fcntl
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                raise Fail("an update is already running")
+            if cmd == "file":
+                if len(sys.argv) < 3:
+                    raise Fail("usage: meshterm-update file PATH.mtu")
+                install_file(sys.argv[2])
+            else:
+                {"install": install, "usb": usb, "rollback": rollback}[cmd]()
+        else:
+            raise Fail(f"unknown command {cmd}")
+    except Fail as e:
+        out(ok=False, error=str(e))
+        sys.exit(1)
+    except Exception as e:
+        out(ok=False, error=f"{type(e).__name__}: {e}")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
