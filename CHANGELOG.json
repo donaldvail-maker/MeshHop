@@ -1,5 +1,13 @@
 [
   {
+    "version": "1.8.167",
+    "date": "2026-12-14",
+    "notes": "Lite: chat, channel and Home message times follow the 12/24-hour clock setting",
+    "details": [
+      "Message times were always shown in 24-hour form in Lite; they now follow the clock setting (default 12-hour, like 1:52p)"
+    ]
+  },
+  {
     "version": "1.8.166",
     "date": "2026-12-14",
     "notes": "New license terms",

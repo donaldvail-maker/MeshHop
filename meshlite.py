@@ -678,7 +678,7 @@ class Lite:
         rows.sort(key=lambda t: t[0])
         for n, (ts, c, m) in enumerate(rows[-9:]):
             who = "me" if m["dir"] == "out" else m["who"]
-            self.t(i.x + 8, i.y + 6 + n * self.ROW, "%s %-14s %-12s %s" % (time.strftime("%H:%M", time.localtime(ts)), c.label[:14], clean(who)[:12], m["text"]),
+            self.t(i.x + 8, i.y + 6 + n * self.ROW, "%-5s %-14s %-12s %s" % (core.hm(ts, short=True), c.label[:14], clean(who)[:12], m["text"]),
                    GREEN if m["dir"] == "out" else BLACK, i.w - 16)
             self.buttons.append((pygame.Rect(i.x, i.y + 4 + n * self.ROW, i.w, self.ROW), ("openconv", c.key)))
         i = self.panel((xs[2], ys[1], cw, rh[1]), "Nodes")
@@ -827,7 +827,7 @@ class Lite:
             for m in cur.msgs:
                 who = "Me" if m["dir"] == "out" else m["who"]
                 st = {"sent": " >", "ack": " >>", "FAIL": " !"}.get(m.get("st", ""), "")
-                txt = "%s %s: %s%s" % (time.strftime("%H:%M", time.localtime(m["ts"])), who, m["text"], st)
+                txt = "%s %s: %s%s" % (core.hm(m["ts"], short=True), who, m["text"], st)
                 col = GREEN if m["dir"] == "out" else BLACK
                 for ln in (textwrap.wrap(txt, cw, subsequent_indent="      ", break_long_words=True) or [""]):
                     lines.append((ln, col))
