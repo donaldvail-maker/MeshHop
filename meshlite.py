@@ -123,6 +123,8 @@ class Lite:
         pygame.key.set_repeat()           # no pygame auto-repeat: on a slow Pi it multiplies letters
         pygame.key.start_text_input()
         self.scr = pygame.Surface((W, H)).convert()
+        import vncsrv
+        self.vnc = vncsrv.VncHost(core, pygame, dlog, (W, H))     # screen sharing for VNC viewers (settings vnc = on)
         fp = next((p for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
                                "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
                                "/usr/share/fonts/truetype/freefont/FreeMonoBold.ttf") if os.path.exists(p)), None)
@@ -164,6 +166,7 @@ class Lite:
         self.dls = MapDownloads(os.path.join(core.DATA_DIR, "maps"))       # offline map downloads (same queue as the dashboard)
         self.e.pre_update = self.dls.stop_for_update
         self.dls_t, self.mapsw, self.del_arm = 0.0, None, (None, 0.0)
+        self.rset = None                           # the Radio settings sheet
         self.view_bbox, self._est = None, (None, 0)
         self.cpu_use, self._cpu_prev = [], {}
         self.part, self.last_min = False, ""
@@ -324,6 +327,8 @@ class Lite:
         self.t(14, H - 25, st, BLACK if e.connected else RED, W - 44)
         if self.mapsw:
             self.draw_maps()
+        if self.rset:
+            self.draw_rset()
         if self.qrov:
             self.draw_qr()
         if self.modal:
@@ -535,6 +540,103 @@ class Lite:
             return "Area near %.2f, %.2f" % ((s_ + n) / 2, (w + e_) / 2), self.view_bbox
         return mapdata.REGIONS[max(0, sw["region"] - 1)]
 
+    RS_BW = (7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125.0, 250.0, 500.0)
+    RS_FIELDS = (("name", "Node name"), ("freq", "Frequency (MHz)"), ("bw", "Bandwidth (kHz)"), ("sf", "Spread factor"),
+                 ("cr", "Coding rate (4/x)"), ("tx_power", "TX power (dBm)"), ("path_hash", "Path hash (bytes)"))
+
+    def rs_open(self):
+        e = self.e
+        if not e.connected:
+            return e.set_status("Radio not connected")
+        cur = e.settings_now()
+        if cur.get("freq") is None:
+            return e.set_status("The radio hasn't reported its settings yet")
+        self.rset = {"cur": cur, "new": dict(cur), "focus": False, "confirm": False}
+        dlog("lite: radio settings opened")
+
+    def rs_step(self, key, d):
+        n = self.rset["new"]
+        if key == "freq":
+            n["freq"] = round(max(300.0, min(960.0, float(n["freq"]) + d * 0.025)), 3)
+        elif key == "freq_c":
+            n["freq"] = round(max(300.0, min(960.0, float(n["freq"]) + d * 1.0)), 3)
+        elif key == "bw":
+            bws = self.RS_BW
+            i = min(range(len(bws)), key=lambda j: abs(bws[j] - float(n["bw"])))
+            n["bw"] = bws[max(0, min(len(bws) - 1, i + d))]
+        elif key == "sf":
+            n["sf"] = max(5, min(12, int(n["sf"]) + d))
+        elif key == "cr":
+            n["cr"] = max(5, min(8, int(n["cr"]) + d))
+        elif key == "tx_power":
+            n["tx_power"] = max(1, min(int(n.get("max_tx_power") or 30), int(n["tx_power"]) + d))
+        elif key == "path_hash":
+            n["path_hash"] = max(1, min(3, int(n["path_hash"]) + d))
+
+    def rs_changes(self):
+        c, n = self.rset["cur"], self.rset["new"]
+        out = []
+        for k, lab in self.RS_FIELDS:
+            a, b = c.get(k), n.get(k)
+            if (k == "name" and (a or "") != (b or "")) or (k != "name" and a is not None and abs(float(a) - float(b)) > 0.0005):
+                out.append((k, lab, a, b))
+        return out
+
+    def draw_rset(self):
+        rs = self.rset
+        n = rs["new"]
+        r = pygame.Rect(120, 40, 1040, 640)
+        shade = pygame.Surface((W, H))
+        shade.set_alpha(90)
+        self.scr.blit(shade, (0, 0))
+        self.buttons = []
+        self.bdraw = []
+        self.bev(r)
+        pygame.draw.rect(self.scr, NAVY, (r.x + 3, r.y + 3, r.w - 6, 22))
+        self.t(r.x + 10, r.y + 5, "Radio settings", HI)
+        ch = self.rs_changes()
+        if rs["confirm"]:
+            self.t(r.x + 20, r.y + 44, "Send these changes to the radio?", BLACK)
+            y = r.y + 80
+            for k, lab, a, b in ch:
+                self.t(r.x + 40, y, "%-20s %s  ->  %s" % (lab, a if k == "name" else ("%g" % a), b if k == "name" else ("%g" % b)), BLACK, r.w - 80)
+                y += 28
+            if any(k in ("freq", "bw", "sf", "cr") for k, *_ in ch):
+                self.t(r.x + 20, y + 14, "Radio parameters changed: the radio will only hear nodes that use the SAME frequency,", RED, r.w - 40)
+                self.t(r.x + 20, y + 40, "bandwidth, spread factor and coding rate. A wrong value cuts it off from the mesh until set back.", RED, r.w - 40)
+            self.button((r.right - 360, r.bottom - 56, 160, 40), "Yes, apply", ("rsyes",), GREEN)
+            self.button((r.right - 190, r.bottom - 56, 160, 40), "Back", ("rsback",))
+            return
+        self.t(r.x + 20, r.y + 36, "Change what you need, then press Apply. Nothing is sent until you confirm.", DGREY, r.w - 40)
+        y = r.y + 70
+        for key, lab in self.RS_FIELDS:
+            self.t(r.x + 20, y + 10, lab, BLACK)
+            box = pygame.Rect(r.x + 300, y, 300, 40)
+            self.bev(box, True, FIELD)
+            if key == "name":
+                txt = (n["name"] or "") + ("_" if rs["focus"] and int(time.time() * 2) % 2 == 0 else "")
+                self.t(box.x + 10, box.y + 10, txt, BLACK, box.w - 20)
+                self.buttons.append((box, ("rsname",)))
+                self.t(box.right + 14, y + 10, "click to type" if not rs["focus"] else "Enter when done", DGREY)
+            else:
+                v = n[key]
+                self.t(box.x + 10, box.y + 10, ("%.3f" % v) if key == "freq" else ("%g" % v), BLACK, box.w - 20)
+                coarse = key == "freq"
+                if coarse:
+                    self.button((box.right + 10, y, 50, 40), "<<", ("rsstep", "freq_c", -1))
+                self.button((box.right + (66 if coarse else 10), y, 50, 40), "<", ("rsstep", key, -1))
+                self.button((box.right + (122 if coarse else 66), y, 50, 40), ">", ("rsstep", key, 1))
+                if coarse:
+                    self.button((box.right + 178, y, 50, 40), ">>", ("rsstep", "freq_c", 1))
+                if key == "tx_power" and n.get("max_tx_power"):
+                    self.t(box.right + 130, y + 10, "max %s" % n["max_tx_power"], DGREY)
+            if any(k == key for k, *_ in ch):
+                self.t(r.x + 960, y + 10, "*", RED)
+            y += 56
+        self.button((r.x + 20, r.bottom - 56, 240, 40), "USA preset (910.525)", ("rspreset",))
+        self.button((r.right - 360, r.bottom - 56, 160, 40), "Apply" if ch else "No changes", ("rsapply",), GREEN if ch else None)
+        self.button((r.right - 190, r.bottom - 56, 160, 40), "Close", ("rsclose",))
+
     def draw_maps(self):
         """Offline maps: what is on this Pi (with progress), and a region to add."""
         sw = self.mapsw
@@ -658,10 +760,18 @@ class Lite:
         pc = lipo_pct(st.get("battery_mv"))
         if has is False:
             self.t(i.x + 16, i.y + 16, "USB powered - no battery")
+            mv = st.get("battery_mv")
+            self.t(i.x + 16, i.y + 44, "Radio supply  %s" % ("%.2f V" % (mv / 1000.0) if mv else "-"), BLACK)
+            pt, lv = e.pi_power(e.pi)
+            self.t(i.x + 16, i.y + 70, "Pi input      " + pt, (GREEN, RED, RED)[lv])
+            w, lv2, wy = e.power_overall()
+            self.t(i.x + 16, i.y + 106, "Overall: " + w + ("  (%s)" % wy if wy else ""), (GREEN, RED, RED)[lv2])
         else:
             self.scr.blit(self.fb.render("%s%%" % (pc if pc is not None else "--"), False, GREEN if (pc or 0) > 25 else RED), (i.x + 14, i.y + 8))
             self.bar((i.x + 16, i.y + 90, i.w - 32, 18), (pc or 0) / 100)
             self.t(i.x + 16, i.y + 118, "%.2f V" % ((st.get("battery_mv") or 0) / 1000.0))
+            pt, lv = e.pi_power(e.pi)
+            self.t(i.x + 16, i.y + 142, "Pi input  " + pt, (GREEN, RED, RED)[lv])
         i = self.panel((xs[2], ys[0], cw, rh[0]), "Signal")
         nf = st.get("noise_floor")
         self.scr.blit(self.fb.render("%s" % (nf if nf is not None else "--"), False, ACC), (i.x + 14, i.y + 8))
@@ -733,7 +843,7 @@ class Lite:
     def draw_part(self):
         """Repaint only the Home System tile (CPU bars) instead of the whole screen."""
         r = getattr(self, "sys_rect", None)
-        if self.tab != 0 or self.modal or self.mapsw or r is None:
+        if self.tab != 0 or self.modal or self.mapsw or self.rset or r is None:
             return
         self.home_sys(r)
         self.win.blit(self.scr, r.topleft, r)
@@ -1268,8 +1378,10 @@ class Lite:
         self.bev(b, True, FIELD)
         for i, (k, v) in enumerate(rows):
             self.t(b.x + 16, b.y + 14 + i * 26, "%-14s %s" % (k, v))
-        self.button((b.x + 16, b.bottom - 52, 180, 40), "Send advert", ("advert",))
-        self.button((b.x + 206, b.bottom - 52, 180, 40), "My QR code", ("qrme",))
+        self.button((b.x + 16, b.bottom - 52, 180, 40), "Flood advert", ("advert",))
+        self.button((b.x + 206, b.bottom - 52, 180, 40), "Zero-hop advert", ("advert0",))
+        self.button((b.x + 396, b.bottom - 52, 180, 40), "My QR code", ("qrme",))
+        self.button((b.x + 586, b.bottom - 52, 200, 40), "Radio settings", ("rsopen",))
 
     def system(self, b):
         e = self.e
@@ -1290,11 +1402,18 @@ class Lite:
         self.button((b.x + 216, y, 190, 40), "Install update", ("upinstall",))
         self.button((b.x + 416, y, 210, 40), "Full dashboard", ("dash",))
         self.button((b.x + 636, y, 160, 40), "Reboot Pi", ("reboot",), col=RED)
+        if core.LAUNCHER:
+            self.button((b.x + 806, y, 220, 40), "Quit to launcher", ("quitl",))
         self.button((b.x + 16, y - 52, 250, 40), "Report a problem", ("report",))
         self.button((b.x + 536, y - 52, 250, 40), "Pointer: %s" % str(core.CFG.get("pointer_speed", "normal")).capitalize(), ("pspeed",))
         self.button((b.x + 276, y - 52, 250, 40), "Request a feature", ("request",))
         af = str(core.CFG.get("auto_fav", "yes")).lower() not in ("no", "off", "0", "false")
         self.button((b.x + 16, y - 104, 250, 40), "Auto-favorite: %s" % ("On" if af else "Off"), ("autofav",))
+        vn = str(core.CFG.get("vnc", "off")).lower() in ("on", "yes", "true", "1")
+        self.button((b.x + 276, y - 104, 250, 40), "Screen share: %s" % ("On" if vn else "Off"), ("vnc",))
+        if vn:
+            ip = (e.pi or {}).get("ip") or "-"
+            self.t(b.x + 16, y - 150, "VNC viewer address: %s:%s   password: %s" % (ip, core.CFG.get("vnc_port", 5900), str(core.CFG.get("vnc_password", ""))[:8]), BLACK, b.w - 32)
         self.button((b.x + 276, y - 104, 250, 40), "Power: %s" % ("USB only" if self.usb_only() else "Battery"), ("usb",))
         self.button((b.x + 16, y - 104, 250, 40), "Look: %s" % LOOK_NAMES[LOOK], ("look",))
 
@@ -1396,6 +1515,13 @@ class Lite:
             allv = str(core.CFG.get("map_names", "few")).lower() == "all"
             core.save_override({"map_names": "few" if allv else "all"})
             e.set_status("Map names: " + ("few (favourites)" if allv else "all, spaced with lines"))
+        elif k == "vnc":
+            on = str(core.CFG.get("vnc", "off")).lower() in ("on", "yes", "true", "1")
+            if not on:
+                self.vnc.password()                       # makes one if none is set
+            core.save_override({"vnc": "off" if on else "on"})
+            e.set_status("Screen sharing " + ("off" if on else "on: connect a VNC viewer to this Pi's address, port 5900"))
+            self.vnc.check_t = 0
         elif k == "mapclose":
             self.minfo = None
         elif k == "qrnode2":
@@ -1416,14 +1542,45 @@ class Lite:
                 self.qrov = {"title": "Contact: " + clean(ct.get("adv_name") or ct["public_key"][:8]), "url": core.contact_url(ct)}
             else:
                 e.set_status("Pick a node first")
+        elif k == "rsopen":
+            self.rs_open()
+        elif k == "rsclose":
+            self.rset = None
+        elif k == "rsname" and self.rset:
+            self.rset["focus"] = True
+        elif k == "rsstep" and self.rset:
+            self.rset["focus"] = False
+            self.rs_step(a[1], a[2])
+        elif k == "rspreset" and self.rset:
+            u = core.RADIO_PRESETS["usa"]
+            self.rset["new"].update(freq=u[0], bw=u[1], sf=u[2], cr=u[3])
+        elif k == "rsapply" and self.rset:
+            self.rset["focus"] = False
+            self.rset["new"]["name"] = (self.rset["new"]["name"] or "").strip()
+            if not self.rset["new"]["name"]:
+                e.set_status("The node name can't be empty")
+            elif self.rs_changes():
+                self.rset["confirm"] = True
+        elif k == "rsback" and self.rset:
+            self.rset["confirm"] = False
+        elif k == "rsyes" and self.rset:
+            new = dict(self.rset["cur"])
+            new.update({kk: self.rset["new"][kk] for kk, _ in self.RS_FIELDS})
+            dlog("lite: radio settings apply %s" % ["%s %r->%r" % (kk, o, nn) for kk, _, o, nn in self.rs_changes()])
+            self.rset = None
+            self.spawn(e.apply_settings(new))
         elif k == "advert":
             self.spawn(e.advert())
+        elif k == "advert0":
+            self.spawn(e.advert(flood=False))
         elif k == "upcheck":
             self.spawn(e.command("/update"))
         elif k == "upinstall":
             self.spawn(e.install_update("install"))
         elif k == "dash":
             self.spawn(e.command("/ui dashboard"))
+        elif k == "quitl":
+            self.spawn(e.command("/quit"))
         elif k == "mapsopen":
             self.mapsw = {"region": 0 if self.view_bbox else 1, "detail": 1, "msg": ""}
         elif k == "mapsclose":
@@ -1490,6 +1647,8 @@ class Lite:
 
     def handle(self, ev):
         e = self.e
+        if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and hasattr(ev, "pos"):
+            self.ev_pos = ev.pos
         if self.keylog and ev.type in (pygame.KEYDOWN, pygame.KEYUP, pygame.TEXTINPUT):
             dlog("lite key: %s %s budget=%d down=%s" % (pygame.event.event_name(ev.type), pygame.key.name(ev.key) if ev.type != pygame.TEXTINPUT else repr(ev.text), self.text_budget, sorted(pygame.key.name(k) for k in self.down)))
         if ev.type == pygame.QUIT:
@@ -1510,7 +1669,7 @@ class Lite:
             ent = self.button_at(pos)
             old = self.hover
             if (ent[0] if ent else None) != (old[0] if old else None):
-                if old is not None:
+                if old is not None and old in self.bdraw:      # a button from a closed sheet must not be painted back
                     self.repaint(old, 0)
                 self.hover = ent
                 if ent is not None:
@@ -1550,7 +1709,7 @@ class Lite:
         elif ev.type == pygame.MOUSEWHEEL:
             if self.tab in (T_CHAT, T_CHAN):
                 kd = "ch" if self.tab == T_CHAN else "dm"
-                if pygame.mouse.get_pos()[0] < 4 + 100 + 300:       # over the list of chats
+                if getattr(self, "ev_pos", None) and self.ev_pos[0] < 4 + 100 + 300 or (not getattr(self, "ev_pos", None) and pygame.mouse.get_pos()[0] < 4 + 100 + 300):       # over the list of chats
                     self.lscroll[kd] = max(0, self.lscroll[kd] - ev.y * 3)
                 else:
                     self.mscroll = max(0, self.mscroll + ev.y * 3)
@@ -1561,11 +1720,14 @@ class Lite:
             self.dirty = True
         elif ev.type == pygame.TEXTINPUT:
             now = time.monotonic()
-            typing = self.tab in (T_CHAT, T_CHAN) or self.modal or (self.focus and self.tab == T_NODES)
+            typing = self.tab in (T_CHAT, T_CHAN) or self.modal or (self.focus and self.tab == T_NODES) or (self.rset and self.rset["focus"])
             if typing and self.text_budget > 0 and not (ev.text == self.last_txt[0] and now - self.last_txt[1] < 0.03):
                 self.text_budget -= 1
                 self.last_txt = (ev.text, now)
-                if self.modal:
+                if self.rset:
+                    if self.rset["focus"]:
+                        self.rset["new"]["name"] = ((self.rset["new"]["name"] or "") + ev.text)[:31]
+                elif self.modal:
                     self.modal["text"] = (self.modal["text"] + ev.text)[:2000]
                 elif self.focus:
                     self.search[self.focus] = (self.search[self.focus] + ev.text)[:40]
@@ -1608,6 +1770,17 @@ class Lite:
                 self.qrov = None
             elif self.mapsw and k == pygame.K_ESCAPE:
                 self.mapsw = None
+            elif self.rset:
+                rs = self.rset
+                if k == pygame.K_ESCAPE:
+                    if rs["confirm"]:
+                        rs["confirm"] = False
+                    else:
+                        self.rset = None
+                elif rs["focus"] and k == pygame.K_BACKSPACE:
+                    rs["new"]["name"] = (rs["new"]["name"] or "")[:-1]
+                elif rs["focus"] and k in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                    rs["focus"] = False
             elif self.modal:
                 if k in (pygame.K_RETURN, pygame.K_KP_ENTER):
                     if ev.mod & pygame.KMOD_CTRL:
@@ -1723,6 +1896,7 @@ class Lite:
             for ev in pygame.event.get():
                 self.handle(ev)
             self.key_tick()
+            self.vnc.tick(self.scr)
             now = time.time()
             mn = time.strftime("%M")
             if self.tab == 0 and mn != self.last_min:           # the clock tile
@@ -1766,10 +1940,12 @@ def main():
     try:
         app = Lite()
         app.run()
+        code = getattr(app.e, "quit_code", 0)
     except Exception:
         import traceback
         log("meshlite fatal:\n" + traceback.format_exc())
         raise
+    sys.exit(code)
 
 
 if __name__ == "__main__":

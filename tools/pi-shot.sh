@@ -9,10 +9,13 @@
 # The Pi's own copy of each screenshot is deleted right after it is copied; run tools/clean-shots.sh when a round of checks is done.
 # Notes: a fresh install shows an "Update complete" dialog: send esc first. While a sheet/dialog is open only esc and
 # clicks inside it work (F12 screenshots still work). Tap the sheet's Cancel/x or send esc before changing screens.
+FLAG=/dev/shm/meshterm-testing
 out="$1"; shift; mkdir -p "$out"; here="$(cd "$(dirname "$0")" && pwd)"
+trap 'rm -f "$FLAG"' EXIT
 for op in "$@"; do
+  touch "$FLAG"                                  # red "testing in progress" frame on the Pi screen (expires after 20 s)
   case "$op" in
-    shot:*) n="${op#shot:}"; python3 "$here/pi-input.py" f12 w3 >/dev/null
+    shot:*) n="${op#shot:}"; rm -f "$FLAG"; sleep 1.2; python3 "$here/pi-input.py" f12 w3 >/dev/null; touch "$FLAG"
             l=$(sudo -n ls -t /var/lib/meshterm/screenshots | head -1)
             sudo -n cp "/var/lib/meshterm/screenshots/$l" "$out/$n.png" && sudo -n chown "$USER" "$out/$n.png" && sudo -n rm -f "/var/lib/meshterm/screenshots/$l"
             python3 -c "from PIL import Image;import sys;Image.open(sys.argv[1]).convert('RGB').resize((1280,720)).save(sys.argv[2],quality=80)" "$out/$n.png" "$out/$n.jpg"

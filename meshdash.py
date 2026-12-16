@@ -766,6 +766,8 @@ class Dash:
                 self.scr = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
             self.W, self.H = self.scr.get_size()
         pygame.display.set_caption("MeshTerm")
+        import vncsrv
+        self.vnc = vncsrv.VncHost(core, pygame, dlog, (self.W, self.H))     # screen sharing for VNC viewers (settings vnc = on)
         pygame.mouse.set_visible(True)
         pygame.key.set_repeat()          # no pygame key repeat: it floods letters when a frame is slow (see key_tick)
         self._text_budget, self._held, self._loop_t = 0, None, time.monotonic()
@@ -1228,15 +1230,56 @@ class Dash:
         if self.theme == "night" and self.screen == "map":
             self.night_filter(self.content_rect())       # map pictures are full colour: tint just the map
         self.draw_hud()
+        self.draw_testing()
         t0 = time.perf_counter()
         pygame.display.flip()
         self.perf("flip", t0)
+
+    TESTING_FLAG = "/dev/shm/meshterm-testing"
+
+    def testing_on(self):
+        """True while this screen is being driven remotely for a test: the flag file was touched in the last 20 s."""
+        try:
+            return time.time() - os.stat(self.TESTING_FLAG).st_mtime < 20
+        except OSError:
+            return False
+
+    def draw_testing(self):
+        """Glowing red frame round the whole screen plus a label drifting round it, so nobody touches the Pi mid-test."""
+        if not self.testing_on():
+            return
+        S, W, H, t = self.S, self.W, self.H, time.time()
+        pulse = 0.55 + 0.45 * math.sin(t * 3.0)
+        for i in range(S(14)):                                   # glow: strong at the edge, fading inward
+            a = int(230 * pulse * (1 - i / S(14)) ** 1.6) + 20
+            col = (255, 40, 40)
+            ov = pygame.Surface((W - 2 * i, H - 2 * i), pygame.SRCALPHA)
+            pygame.draw.rect(ov, col + (max(0, min(255, a)),), ov.get_rect(), 1)
+            self.scr.blit(ov, (i, i))
+        label = "TESTING IN PROGRESS  -  please don't touch"
+        f = self.f["small"]
+        w, h = f.width(label) + S(36), f.px + S(22)
+        per = 2 * (W - w - S(30)) + 2 * (H - h - S(30))          # drift around the inside of the frame
+        p = (t * S(70)) % per
+        x0, y0, wx, hy = S(15), S(15), W - w - S(30), H - h - S(30)
+        if p < wx:
+            x, y = x0 + p, y0
+        elif p < wx + hy:
+            x, y = x0 + wx, y0 + p - wx
+        elif p < 2 * wx + hy:
+            x, y = x0 + wx - (p - wx - hy), y0 + hy
+        else:
+            x, y = x0, y0 + hy - (p - 2 * wx - hy)
+        r = pygame.Rect(int(x), int(y), w, h)
+        pygame.draw.rect(self.scr, (120, 0, 0), r, border_radius=S(10))
+        pygame.draw.rect(self.scr, (255, 70, 70), r, max(2, S(3)), border_radius=S(10))
+        self.text(label, r.center, "small", (255, 235, 235), "center")
 
     def clock_only_ok(self):
         """Between full redraws only the clock tile needs to change (its seconds)."""
         r = getattr(self, "clock_rect", None)
         tr = getattr(self, "toast_rect", None)
-        return bool(self.screen == "home" and r and self.pcfg("perf_relaxed") != "on"
+        return bool(self.screen == "home" and r and self.pcfg("perf_relaxed") != "on" and not self.testing_on()
                     and not (self.sheet or self.modal or self.e.modal or self.drag)
                     and getattr(self, "viewers", 0) == 0 and not (tr and tr.colliderect(r))
                     and time.time() - getattr(self, "view_t", 0) >= 3)
@@ -1246,6 +1289,8 @@ class Dash:
         already triggers its own redraw, so this only keeps clocks, ages and the blinking cursor fresh."""
         relaxed = self.pcfg("perf_relaxed") == "on"
         e = self.e
+        if self.testing_on():
+            return 0.1                                   # animate the test-in-progress frame
         busy = (self.sheet or self.modal or e.modal or self.drag or getattr(self, "node_focus", False)
                 or self.screen in ("chat", "home")
                 or (e.last_in and now - e.last_in[2] < 5.5) or now - e.last_status_t < 6.5
@@ -1684,6 +1729,12 @@ class Dash:
         self.text(v, (r.x + S(20), r.y + S(150)), "body", DIM)
         if self.e.radio_temp is not None:
             self.text(f"{self.e.radio_temp:.0f}°C radio", (r.right - S(20), r.y + S(150)), "body", DIM, "topright")
+        pt, lv = self.e.pi_power(self.e.pi or {})
+        self.text("Pi input  " + pt, (r.x + S(20), r.y + S(178)), "small", (GREEN, AMBER, RED)[lv], maxw=r.w - S(40))
+        if r.h >= S(215):
+            w, lv, wy = self.e.power_overall()
+            self.text("Overall  " + w + (f"  ({wy})" if wy else ""), (r.x + S(20), r.y + S(202)), "bodyb", (GREEN, AMBER, RED)[lv],
+                      maxw=r.w - S(40))
         self.hits.append((r, ("screen", "radio")))
 
     def home_usb_power(self, r, why):
@@ -1697,9 +1748,16 @@ class Dash:
         self.text("USB", (r.x + S(20), r.y + S(50)), "big", CYAN)
         self.text("powered by the Pi", (r.x + S(150), r.y + S(78)), "body", DIM, maxw=r.w - S(170))
         self.bar((r.x + S(20), r.y + S(120), r.w - S(40), S(16)), 1.0 if not trips else 0.5, col)
-        self.text("Pi USB power OK" if not trips else f"Pi USB power dipped {trips}x", (r.x + S(20), r.y + S(150)),
-                  "body", col, maxw=r.w - S(40))
-        self.text(f"No battery ({why})", (r.x + S(20), r.y + S(188)), "tiny", FAINT, maxw=r.w - S(40))
+        mv = self.batt_mv()
+        self.text("Radio supply   " + (f"{mv / 1000:.2f} V" if mv else "-"), (r.x + S(20), r.y + S(146)), "body", TEXT,
+                  maxw=r.w - S(40))
+        pt, lv = self.e.pi_power(pi)
+        if trips:
+            pt, lv = f"USB dipped {trips}x", max(lv, 1)
+        self.text("Pi input   " + pt, (r.x + S(20), r.y + S(172)), "body", (GREEN, AMBER, RED)[lv], maxw=r.w - S(40))
+        w, lv, wy = self.e.power_overall()
+        self.text("Overall  " + w + (f"  ({wy})" if wy else ""), (r.x + S(20), r.y + S(204)), "bodyb", (GREEN, AMBER, RED)[lv],
+                  maxw=r.w - S(40))
         self.hits.append((r, ("screen", "radio")))
 
     def home_signal(self, r):
@@ -1947,53 +2005,79 @@ class Dash:
             y += S(32)
         self.hits.append((r, ("screen", "radio")))
 
-    GAUGE_MAX = 40.0                      # packets/min at the right end of the dial
-    GAUGE_ZONES = ((0.0, 8.0, GREEN), (8.0, 32.0, AMBER), (32.0, 40.0, RED))     # quiet / normal / busy
+    @staticmethod
+    def heat(f):
+        """Green -> yellow -> red for f in 0..1 (same ramp as the phone app)."""
+        x = max(0.0, min(1.0, f))
+        g, y, r = (48, 209, 88), (255, 214, 10), (216, 37, 59)
+        a, b, t = (g, y, x / 0.5) if x < 0.5 else (y, r, (x - 0.5) / 0.5)
+        return tuple(int(a[i] + (b[i] - a[i]) * t) for i in range(3))
 
-    def gauge_band(self, cx, cy, r_out, r_in, v0, v1, color):
-        """A slice of the half-circle dial (values 0..GAUGE_MAX run left to right over the top)."""
+    def gauge_band(self, cx, cy, r_out, r_in, f0, f1, color):
+        """A slice of the half-circle dial; f0..f1 are fractions 0..1 of the scale, left to right over the top."""
         n = 14
         pts = []
         for k in range(n + 1):
-            ang = math.pi * (1 - (v0 + (v1 - v0) * k / n) / self.GAUGE_MAX)
+            ang = math.pi * (1 - (f0 + (f1 - f0) * k / n))
             pts.append((cx + r_out * math.cos(ang), cy - r_out * math.sin(ang)))
         for k in range(n, -1, -1):
-            ang = math.pi * (1 - (v0 + (v1 - v0) * k / n) / self.GAUGE_MAX)
+            ang = math.pi * (1 - (f0 + (f1 - f0) * k / n))
             pts.append((cx + r_in * math.cos(ang), cy - r_in * math.sin(ang)))
         pygame.draw.polygon(self.scr, color, pts)
 
     def home_traffic(self, r):
-        """Packets-per-minute gauge (last 15 min) with noise now / floor / strongest packet, and the rx/tx totals."""
+        """Packets-per-minute speedometer (average of the last 5 minutes, dial scales with the busiest minute of
+        the last 15), noise now / floor / peak, and the on-the-air breakdown."""
         st = self.stats()
         S = self.S
         g = self.e.traffic_gauge()
-        rate = g.get("rate")
-        zone = next((c for lo, hi, c in self.GAUGE_ZONES if rate is not None and rate < hi), RED) if rate is not None else DIM
+        rate, scale = g["rate"], g["scale"]
+        hc = self.heat(g["heat"])
         self.panel(r, CYAN)
-        self.tile_head(r, "Traffic", CYAN, f"{rate:.0f}/min" if rate is not None else "")
+        self.tile_head(r, "Traffic", hc, f"{rate}/min")
         def v(x):
             return "--" if x is None else f"{x:.0f}"
         self.text(f"now {v(g.get('now'))} · floor {v(g.get('floor'))} · peak {v(g.get('peak'))} · last {g['mins']} min",
                   (r.x + S(20), r.y + S(50)), "tiny", DIM, maxw=r.w - S(40))
+        cats = [(n, c, g["cats"][k]) for n, c, k in (("Adverts", AMBER, "adv"), ("Messages", BLUE, "msg"),
+                                                      ("Acks", DIM, "ack"), ("Other", CYAN, "oth")) if g["cats"][k]]
+        total = sum(c[2] for c in cats)
+        show_bk = total > 0 and r.h >= S(400)
+        bk_h = (S(30) + S(22) * len(cats)) if show_bk else 0
         top = r.y + S(76)
-        room = r.bottom - S(136) - top
+        room = r.bottom - S(136) - bk_h - top
         rad = int(max(S(30), min(r.w * 0.34, room * 0.88)))
         cx, cy = r.centerx, top + rad + S(4)
         thick = max(S(10), rad // 4)
-        for lo, hi, c in self.GAUGE_ZONES:
-            self.gauge_band(cx, cy, rad, rad - thick, lo, hi, c)
-        val = 0 if rate is None else min(rate, self.GAUGE_MAX)
-        ang = math.pi * (1 - val / self.GAUGE_MAX)
+        for f0, f1, c in ((0, .25, GREEN), (.25, .75, AMBER), (.75, 1, RED)):
+            self.gauge_band(cx, cy, rad, rad - thick, f0, f1, c)
+        ang = math.pi * (1 - min(rate, scale) / float(scale))
         tip = (cx + (rad - thick * 0.4) * math.cos(ang), cy - (rad - thick * 0.4) * math.sin(ang))
         pygame.draw.line(self.scr, (245, 245, 250), (cx, cy), tip, max(2, S(5)))
         pygame.draw.circle(self.scr, (245, 245, 250), (cx, cy), max(4, S(9)))
-        self.text(f"{rate:.0f}" if rate is not None else "--", (cx, cy + S(14)), "big", TEXT, "midtop")
-        self.text("packets / min", (cx, cy + S(14) + self.f["big"].main.get_height()), "small", DIM, "midtop")
+        self.text(str(rate), (cx, cy + S(14)), "big", TEXT, "midtop")
+        ty = cy + S(14) + self.f["big"].main.get_height()
+        self.text("packets / min", (cx, ty), "small", DIM, "midtop")
+        if show_bk:
+            y = ty + S(34)
+            x0, w = r.x + S(20), r.w - S(40)
+            pygame.draw.rect(self.scr, (40, 40, 48), (x0, y, w, S(14)), border_radius=S(4))
+            xx = x0
+            for i, (n, c, k) in enumerate(cats):
+                ww = w - (xx - x0) if i == len(cats) - 1 else int(w * k / total)
+                pygame.draw.rect(self.scr, c, (xx, y, ww, S(14)))
+                xx += ww
+            y += S(24)
+            for n, c, k in cats:
+                pygame.draw.circle(self.scr, c, (x0 + S(6), y + S(9)), S(5))
+                self.text(n, (x0 + S(20), y), "tiny", TEXT)
+                self.text(f"{100 * k // total}% · {k}", (x0 + w, y), "tiny", DIM, "topright")
+                y += S(22)
         up = st.get("uptime_secs") or 0
         duty = 100 * (st.get("tx_air_secs") or 0) / up if up else 0
         self.text(f"rx {st.get('recv', 0)} · tx {st.get('sent', 0)} · airtime {duty:.1f}%", (r.x + S(20), r.bottom - S(26)),
                   "tiny", FAINT, maxw=r.w - S(40))
-        self.hits.append((r, ("screen", "radio")))
+        self.hits.append((r, ("packets",)))
 
     def pi_rows(self, pi, short=False):
         """(label, value, colour) rows describing the Pi: shared by the Home tile and the System screen."""
@@ -2886,6 +2970,10 @@ class Dash:
         tog("Reply to ping", "Answers a direct message containing the word ping with pong!", self.e.ping_reply_on(), ("pingreply",))
         tog("Message pop-up", "A preview at the bottom right when a message arrives", self.msg_popup_on(), ("msgpop",))
         tog("Outpost mode", "Listen only: starts on Outpost and blocks all transmitting", e.outpost(), ("outpost",))
+        sec("Tracking")
+        tog("Record node trails", "Save a node's position each time it moves 15 m or more (last 300 points each)", str(CFG.get("track_record", "off")).strip().lower() == "on", ("trkrec",))
+        ch("Show trails", "On the map: off, the selected node, or all nodes", self.track_mode().capitalize(), ("trkshow",))
+        go("Clear trails", "Delete every saved trail", ("trkclear",))
         sec("Radio privacy")
         con = bool(e.mc)
         ch("Share telemetry", "Who can ask this radio for battery and status" + ("" if con else "  (not connected)"),
@@ -3230,8 +3318,17 @@ class Dash:
         self.scr.blit(pygame.transform.scale(za["surf"], (w, h)),
                       (round(ax - (ax - inner.x) * sc), round(ay - (ay - inner.y) * sc)))
 
+    def track_mode(self):
+        m = str(CFG.get("track_show", "off")).strip().lower()
+        return m if m in ("selected", "all") else "off"
+
     def draw_map(self):
         self.map_init()
+        fk = getattr(self, "map_follow", None)
+        if fk:
+            ct = next((c for c in self.located() if (c.get("public_key") or "")[:12] == fk), None)
+            if ct and self.map_z is not None and not self.drag:
+                self.map_c = tile_xy(ct["adv_lat"], ct["adv_lon"], self.map_z)
         c = self.content_rect()
         S = self.S
         self.panel(c, GREEN, radius=S(18))
@@ -3267,6 +3364,15 @@ class Dash:
         self.button((c.x + S(20), c.y + S(20), S(250), S(50)), lab, ("maps",), GREEN, solid=True)
         self.button((c.x + S(20), c.y + S(82), S(250), S(50)), "Cancel" if self.pick_loc else "Set my location",
                     ("pickloc",), MAGENTA, self.e.connected or self.pick_loc, solid=True)
+        tm = self.track_mode()
+        self.button((c.x + S(20), c.y + S(144), S(250), S(50)), "Trails: " + tm.capitalize(), ("trkshow",), AMBER, solid=True)
+        sk = getattr(self, "map_sel", None)
+        sct = next((x for x in self.located() if (x.get("public_key") or "")[:12] == sk), None) if sk else None
+        if sct:
+            fl = getattr(self, "map_follow", None) == sk
+            self.button((c.x + S(20), c.y + S(206), S(250), S(50)), "Stop following" if fl else "Follow " + self.e.cname(sct)[:14],
+                        ("follow",), CYAN, solid=True)
+            self.pill("Selected: " + self.e.cname(sct) + "  ·  tap empty map to deselect", (c.centerx, c.bottom - S(100)), CYAN, anchor="midbottom")
         if self.pick_loc:
             self.pill("Click the map where this node is  ·  Esc cancels", (c.centerx, c.y + S(24)), MAGENTA,
                       font="small", anchor="midtop")
@@ -3366,9 +3472,21 @@ class Dash:
         def to_px(lat, lon):
             x, y = tile_xy(lat, lon, z)
             return inner.x + (x - x0) * 256, inner.y + (y - y0) * 256
+        try:
+            tm, sk = self.track_mode(), getattr(self, "map_sel", None)
+            for k, pts in (self.e.track_all().items() if tm != "off" else ()):          # trails of nodes that have moved
+                if tm == "selected" and k != sk:
+                    continue
+                xy = [to_px(la, lo) for la, lo in pts]
+                if any(inner.inflate(S(200), S(200)).collidepoint(p) for p in xy):
+                    pygame.draw.lines(self.scr, AMBER, False, [(int(x), int(y)) for x, y in xy], max(2, S(3)))
+        except Exception as ex:
+            dlog("map trail failed: %r" % (ex,))
         nodes = []
+        self.map_hits = []
         for ct in self.located():
             px, py = to_px(ct["adv_lat"], ct["adv_lon"])
+            self.map_hits.append((px, py, (ct.get("public_key") or "")[:12]))
             if inner.collidepoint(px, py):
                 col = AMBER if ct.get("type") == 2 else (GREEN if ct.get("type") == 3 else CYAN)
                 nodes.append((px, py, col, self.e.cname(ct)))
@@ -3419,6 +3537,10 @@ class Dash:
                 self.dot(AMBER, (gx, gy), r)
                 self.text(str(len(g)), (gx, gy), "tiny", INK, "center")
             nodes = singles
+        _sk = getattr(self, "map_sel", None)
+        for px, py, k_ in getattr(self, "map_hits", []):
+            if _sk and k_ == _sk:
+                self.dot(CYAN, (px, py), S(16), 3)
         for px, py, col, _ in nodes:
             self.dot((0, 0, 0), (px, py), S(9))
             self.dot(col, (px, py), S(7))
@@ -3639,13 +3761,16 @@ class Dash:
         r = self.panel(cell(0, 2, 4), AMBER)
         self.tile_head(r, "Actions", AMBER)
         wait = core.ADVERT_COOLDOWN - (time.monotonic() - e.last_advert)
-        bw, bh = (r.w - S(48) - 6 * S(20)) // 7, S(70)
+        bw, bh = (r.w - S(48) - 7 * S(20)) // 8, S(70)
         y = r.y + S(60)
         x = r.x + S(24)
         self.button((x, y, bw, bh), "Node settings", ("settings",), PURPLE, e.connected)
         x += bw + S(20)
         self.button((x, y, bw, bh), "Send advert" if wait <= 0 else f"Advert in {int(wait) + 1}s",
                     ("advert",), AMBER, wait <= 0 and e.connected)
+        x += bw + S(20)
+        self.button((x, y, bw, bh), "Zero-hop advert" if wait <= 0 else f"Advert in {int(wait) + 1}s",
+                    ("advert0",), AMBER, wait <= 0 and e.connected)
         x += bw + S(20)
         self.button((x, y, bw, bh), "My contact card", ("card",), MAGENTA, e.connected)
         x += bw + S(20)
@@ -3766,6 +3891,9 @@ class Dash:
         x, y = r.x + S(24), y + bh + S(18)
         self.button((x, y, bw, bh), "Settings", ("screen", "settings"), PURPLE)
         self.button((x + bw + S(20), y, bw, bh), "Report a problem", ("report",), MAGENTA)
+        if core.LAUNCHER:
+            self.button((x + 2 * (bw + S(20)), y, bw, bh), "Quit to launcher",
+                        ("confirm", "Quit to the launcher menu?", ("power", "quit")), CYAN)
         self.button((x + 2 * (bw + S(20)), y, bw, bh), "Request a feature", ("request",), CYAN)
         self.text("Sound, theme, layout, remote access and every other option now live under Settings.",
                   (x, y + bh + S(14)), "small", DIM, maxw=r.w - S(48))
@@ -5697,6 +5825,9 @@ class Dash:
         self.button((r.right - S(360), r.bottom - S(100), S(328), S(70)),
                     "Send advert" if wait <= 0 else f"Advert in {int(wait) + 1}s", ("advert",), AMBER,
                     wait <= 0 and e.connected)
+        self.button((r.right - S(360), r.bottom - S(180), S(328), S(70)),
+                    "Zero-hop advert" if wait <= 0 else f"Advert in {int(wait) + 1}s", ("advert0",), AMBER,
+                    wait <= 0 and e.connected)
 
     def sheet_text(self, ch):
         sh = self.sheet
@@ -6328,6 +6459,21 @@ class Dash:
         elif kind == "pingreply":
             core.save_override({"ping_reply": "off" if e.ping_reply_on() else "on"})
             e.set_status("Reply to ping " + ("on" if e.ping_reply_on() else "off"))
+        elif kind == "trkrec":
+            core.save_override({"track_record": "off" if str(CFG.get("track_record", "off")).strip().lower() == "on" else "on"})
+            e.set_status("Record node trails " + str(CFG.get("track_record", "off")))
+        elif kind == "trkshow":
+            order = ["off", "selected", "all"]
+            core.save_override({"track_show": order[(order.index(self.track_mode()) + 1) % 3]})
+            self.dirty = True
+        elif kind == "follow":
+            sk = getattr(self, "map_sel", None)
+            self.map_follow = None if getattr(self, "map_follow", None) == sk else sk
+            e.set_status("Following" if self.map_follow else "Stopped following")
+            self.dirty = True
+        elif kind == "trkclear":
+            e.set_status(e.track_clear())
+            self.dirty = True
         elif kind == "msgpop":
             core.save_override({"msg_popup": "off" if self.msg_popup_on() else "on"})
             e.set_status("Message pop-up " + ("on" if self.msg_popup_on() else "off"))
@@ -6438,6 +6584,8 @@ class Dash:
             e.set_status(f"Saving {n} map tiles for offline use" if n else "This area is already saved")
         elif kind == "advert":
             asyncio.create_task(e.advert())
+        elif kind == "advert0":
+            asyncio.create_task(e.advert(flood=False))
         elif kind == "reload":
             asyncio.create_task(e.reload())
         elif kind == "confirm":
@@ -6573,7 +6721,10 @@ class Dash:
                 return
             self.running = False
         elif kind == "power":
-            e.power(a[1])
+            if a[1] == "quit":
+                asyncio.create_task(e.command("/quit"))
+            else:
+                e.power(a[1])
         elif kind == "pickloc":
             self.pick_loc = not self.pick_loc
             if self.pick_loc:
@@ -6642,6 +6793,9 @@ class Dash:
         rp = getattr(self, "remote_mouse", None)
         if rp and time.time() - rp[1] < 5:
             return rp[0]
+        ep = getattr(self, "ev_pos", None)
+        if ep:
+            return ep[0]            # last pointer event (also covers VNC, which pygame.mouse can't see)
         return pygame.mouse.get_pos()
 
     def feed_info(self):
@@ -6841,6 +6995,8 @@ class Dash:
 
     def handle(self, ev):
         e = self.e
+        if ev.type in (pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP) and hasattr(ev, "pos"):
+            self.ev_pos = (ev.pos, time.time())
         if ev.type in (pygame.KEYDOWN, pygame.MOUSEMOTION, pygame.MOUSEBUTTONDOWN, pygame.MOUSEBUTTONUP,
                        pygame.MOUSEWHEEL, pygame.TEXTINPUT) and not getattr(ev, "synthetic", False):
             self.last_input = time.time()
@@ -6883,8 +7039,23 @@ class Dash:
                                   ("setloc", lat, lon))
                     return
                 self.drag = (ev.pos, self.map_c)
+                self._map_down = ev.pos
         elif ev.type == pygame.MOUSEBUTTONUP and ev.button == 1:
+            dn = getattr(self, "_map_down", None)
+            self._map_down = None
             self.drag = None
+            if dn and self.screen == "map" and abs(ev.pos[0] - dn[0]) < 8 and abs(ev.pos[1] - dn[1]) < 8 and not self.pick_loc \
+                    and getattr(self, "map_rect", None) and self.map_rect.collidepoint(ev.pos):
+                dlog("map click %s hits=%d" % (ev.pos, len(getattr(self, "map_hits", []))))
+                best = min(getattr(self, "map_hits", []), key=lambda h: (h[0] - ev.pos[0]) ** 2 + (h[1] - ev.pos[1]) ** 2, default=None)
+                if best and (best[0] - ev.pos[0]) ** 2 + (best[1] - ev.pos[1]) ** 2 <= self.S(20) ** 2:
+                    self.map_sel = best[2]
+                else:
+                    self.map_sel = None
+                    self.map_follow = None
+                e.dirty = True
+                self.dirty = True
+                dlog("map select %s" % (self.map_sel,))
         elif ev.type == pygame.MOUSEMOTION:
             if self.drag:
                 (sx, sy), (cx, cy) = self.drag
@@ -7068,6 +7239,8 @@ class Dash:
                 self.handle(ev)
             self.remote_events()
             self.key_tick()
+            if self.scr is not None:
+                self.vnc.tick(self.scr)
             if self.sleep_check():
                 await asyncio.sleep(0.15)
                 continue
@@ -7217,10 +7390,12 @@ def main():
     try:
         dash = Dash()
         asyncio.run(dash.run())
+        code = getattr(dash.e, "quit_code", 0)
     except Exception:
         import traceback
         log("meshdash fatal:\n" + traceback.format_exc())
         raise
+    sys.exit(code)
 
 
 if __name__ == "__main__":

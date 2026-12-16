@@ -204,7 +204,19 @@ def install_bundle(man, bundle: bytes):
     restart_app()
 
 
+LAUNCHER_REQ = "/var/lib/sdrterm/apps/meshterm/restart"
+
+
 def restart_app():
+    # Started by the SDRTerm launcher? Then ask it to restart MeshTerm (starting the systemd service too would fight
+    # the launcher's copy for the screen).
+    try:
+        if os.path.isdir(os.path.dirname(LAUNCHER_REQ)) and subprocess.run(
+                ["systemctl", "is-active", "--quiet", "sdrterm-launcher"], capture_output=True).returncode == 0:
+            open(LAUNCHER_REQ, "w").close()
+            return
+    except OSError:
+        pass
     subprocess.run(["systemctl", "--no-block", "restart", "meshterm.service"], capture_output=True)
 
 

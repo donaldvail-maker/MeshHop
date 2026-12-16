@@ -511,7 +511,7 @@ class WebUI:
                 self.app.dirty = True
             return await self.send(writer, 200, {"ok": True})
         if path == "/api/advert" and method == "POST":
-            asyncio.create_task(self.app.advert())
+            asyncio.create_task(self.app.advert(flood=not (data or {}).get("zero")))
             return await self.send(writer, 200, {"ok": True})
         if path == "/api/report" and method == "POST":
             ok, msg = await self.app.send_report(str(data.get("note", ""))[:2000])
@@ -721,6 +721,10 @@ class WebUI:
             row["qrm"] = ["".join("1" if v else "0" for v in line) for line in q.get_matrix()]
         except Exception:
             row["qrm"] = []
+        try:
+            row["track"] = [[t["t"], t["la"], t["lo"]] for t in a.track(row["pk"], 40)]
+        except Exception:
+            row["track"] = []
         if row.get("type") in (1, 3) and hasattr(a, "delivery_line"):
             row["delivery"] = a.delivery_line("dm:" + row["pk"][:12])
         return 200, row
@@ -749,7 +753,7 @@ class WebUI:
             has_bat = a.battery_state()[0]
         except Exception:
             pass
-        return {"node": a.node_name, "connected": bool(a.connected), "batt": a.batt, "has_battery": has_bat,
+        return {"node": a.node_name, "connected": bool(a.connected), "batt": a.batt, "has_battery": has_bat, "power": list(a.power_overall()),
                 "stats": {k: v for k, v in st.items() if isinstance(v, (int, float, str)) or v is None},
                 "radio": dict({k: s.get(k) for k in ("freq", "bw", "sf", "cr", "tx_power")},
                               path_hash=(getattr(a, "radio_cfg", None) or {}).get("path_hash"),
@@ -782,6 +786,11 @@ class WebUI:
         sec("Messaging")
         row("blaster", "RF Blaster", "Floods every try, 4 sends, faster retries. More airtime.", "tog", a.blaster())
         row("autoadv", "Auto advert", "Send a flood advert on a schedule", "ch", a.auto_advert_label())
+        sec("Tracking")
+        row("trkrec", "Record node trails", "Save a node's position each time it moves 15 m or more (last 300 points each)", "tog",
+            str(cfg.get("track_record", "off")).strip().lower() == "on")
+        row("trkshow", "Show trails", "On the Pi's map: off, the selected node, or all nodes", "ch", str(cfg.get("track_show", "off")).strip().capitalize())
+        row("trkclear", "Clear trails", "Delete every saved trail", "ch", "Tap to clear")
         sec("Radio privacy")
         row("telemetry_mode_base", "Share telemetry", "Who can ask for battery and status", "ch", a.rparam("telemetry_mode_base"), con)
         row("telemetry_mode_loc", "Share location in telemetry", "Who sees where this radio is", "ch", a.rparam("telemetry_mode_loc"), con)
@@ -819,6 +828,12 @@ class WebUI:
             a.autoadd_toggle(i[3:])
         elif i == "aahops":
             a.autoadd_hops_next()
+        elif i == "trkrec":
+            c.save_override({"track_record": "off" if str(c.CFG.get("track_record", "off")).strip().lower() == "on" else "on"})
+        elif i == "trkshow":
+            _o = ["off", "selected", "all"]; _m = str(c.CFG.get("track_show", "off")).strip().lower(); c.save_override({"track_show": _o[(_o.index(_m) + 1) % 3 if _m in _o else 1]})
+        elif i == "trkclear":
+            a.track_clear()
         elif i == "blaster":
             a.set_blaster(not a.blaster())
         elif i == "autoadv":
@@ -1037,6 +1052,7 @@ placeholder="Message" oninput="count()"><span id="count"></span><button class="b
 <div class="full"><button class="btn g" onclick="saveSettings()">Save to radio</button>
 <button class="btn" onclick="useHere()">Use this device's location</button>
 <button class="btn" onclick="advert()">Send advert</button>
+<button class="btn" onclick="advert(1)">Zero-hop advert</button>
 <button class="btn" onclick="report()">Report a problem</button>
 <button class="btn d" onclick="logout()">Log out</button></div>
 <div class="full" id="smsg"></div></div></section>
@@ -1115,7 +1131,7 @@ $("#smsg").textContent="Location filled in - press Save to radio."},e=>alert("Lo
 async function report(){const n=prompt("What happened? (optional) - this sends MeshTerm's logs to the developer.");if(n===null)return;
 $("#smsg").textContent="Collecting logs and sending…";try{const r=await api("/api/report",{note:n});$("#smsg").innerHTML='<span class="good">'+esc(r.msg)+'</span>'}
 catch(x){$("#smsg").innerHTML='<span class="err">'+esc(x)+'</span>'}}
-async function advert(){try{await api("/api/advert",{});$("#smsg").innerHTML='<span class="good">Advert sent</span>'}catch(x){alert(x)}}
+async function advert(z){try{await api("/api/advert",z?{zero:1}:{});$("#smsg").innerHTML='<span class="good">'+(z?"Zero-hop advert":"Advert")+' sent</span>'}catch(x){alert(x)}}
 refresh();setInterval(refresh,3000);setInterval(()=>{if(cur&&!document.hidden)loadMsgs()},1500);
 </script></body></html>
 """
@@ -2231,7 +2247,7 @@ function homeView(D){D.innerHTML=`<div class="scroll" style="display:flex;flex-d
  <div class="tile" style="grid-area:pk;--ac:var(--green)" id="h-pk" onclick="go('packets')"><div class="th"><b>Packets</b><span id="h-rsub"></span></div><div class="hpk" id="hpk"><div class="empty">Listening…</div></div></div>
  <div class="tile" style="grid-area:nodes;--ac:var(--amber)" id="h-nodes" onclick="go('nodes')"></div>
  <div class="tile" style="grid-area:radio;--ac:var(--purple)" id="h-radio" onclick="go('status')"></div>
- <div class="tile" style="grid-area:traf;--ac:var(--cyan)" id="h-traf" onclick="go('status')"></div>
+ <div class="tile" style="grid-area:traf;--ac:var(--cyan)" id="h-traf" onclick="go('packets')"></div>
  <div class="tile" style="grid-area:sys;--ac:var(--blue)" id="h-sys" onclick="go('status')"></div></div></div>`;
  homePk();
  homeLayout();homeClock();homeMsgs();homeNodes();if(S.info)homeFill(S.info);homeInfo()}
@@ -2262,10 +2278,12 @@ function homePills(i){const el=$("#hpills");if(!el)return;const p=i.pi||{},rd=i.
 function homeFill(i){if(!$("#home"))return;homePills(i);const st=i.stats||{},p=i.pi||{},rd=i.radio||{};
  $("#hsub").innerHTML=(i.connected?"<span style='color:var(--green)'>●</span> connected":"<span style='color:var(--red)'>● radio not connected</span>")+" · MeshTerm "+esc(i.version||"")+(i.offline?" · offline mode":"");
  // battery or power
+ const pth=p.throttled||0,pl=pth&1?2:pth&6?1:pth&0x10000?1:0,pst=pth&1?"UNDER-VOLTAGE":pth&6?"slowed":pth&0x10000?"OK (dipped earlier)":"OK",pv=p.v5!=null?p.v5:null,plv=pv!=null?Math.max(pl,pv<4.65?2:pv<4.8?1:0):pl,ppt=(pv!=null?pv.toFixed(2)+" V  ":"")+pst,ppc=["var(--green)","var(--amber)","var(--red)"][plv];
+ const ov=i.power||["GOOD",0,""],ovc=["var(--green)","var(--amber)","var(--red)"][ov[1]],ovt=ov[0]+(ov[2]?" ("+ov[2]+")":"");
  const v=parseFloat(i.batt);let b;if(i.has_battery!==false&&v>0){const pct=Math.max(0,Math.min(100,Math.round((v-3.3)/.9*100)));
-  b=`<div class="th"><b>Battery</b><span>${v.toFixed(2)} V</span></div><div class="bigv">${pct}%</div><div class="hbar"><i style="width:${pct}%;background:${pct<20?"var(--red)":pct<40?"var(--amber)":"var(--green)"}"></i></div><div class="sm">radio battery</div>`}
+  b=`<div class="th"><b>Battery</b><span>${v.toFixed(2)} V</span></div><div class="bigv">${pct}%</div><div class="hbar"><i style="width:${pct}%;background:${pct<20?"var(--red)":pct<40?"var(--amber)":"var(--green)"}"></i></div><div class="sm">radio battery</div><div class="sm" style="color:${ppc}">Pi input ${ppt}</div><div class="sm" style="color:${ovc};font-weight:700">Overall ${ovt}</div>`}
  else{const th=p.throttled||0,[pw,pc]=th&1?["Under-voltage now","var(--red)"]:th&6?["Slowed (heat/power)","var(--amber)"]:th&0x10000?["OK now (low seen)","var(--amber)"]:["OK","var(--green)"];
-  b=`<div class="th"><b>Power</b><span>USB</span></div><div class="bigv" style="font-size:24px;color:${pc}">${pw}</div><div class="sm">Powered over USB, no battery fitted</div><div class="tk" style="flex:0 0 auto"><div>CPU temp</div><div>${p.temp!=null?p.temp.toFixed(0)+"°C":"-"}</div><div>Throttled</div><div>${th?"yes":"no"}</div></div>`}
+  b=`<div class="th"><b>Power</b><span>USB</span></div><div class="bigv" style="font-size:24px;color:${pc}">${pw}</div><div class="sm">Powered over USB, no battery fitted</div><div class="tk" style="flex:0 0 auto"><div>Radio supply</div><div>${v>0?v.toFixed(2)+" V":(parseFloat(st.battery_mv)>0?(st.battery_mv/1000).toFixed(2)+" V":"-")}</div><div>Pi input</div><div style="color:${ppc}">${esc(ppt)}</div><div>Overall</div><div style="color:${ovc};font-weight:700">${esc(ovt)}</div><div>CPU temp</div><div>${p.temp!=null?p.temp.toFixed(0)+"°C":"-"}</div><div>Throttled</div><div>${th?"yes":"no"}</div></div>`}
  $("#h-batt").innerHTML=b;
  // signal
  const nf=st.noise_floor,vd=nf==null?["Waiting…","var(--dim)"]:nf>-90?["Heavy noise","var(--red)"]:nf>-100?["Noisy","var(--amber)"]:nf<=-110?["Excellent","var(--green)"]:["Good","var(--green)"];
@@ -2276,12 +2294,13 @@ function homeFill(i){if(!$("#home"))return;homePills(i);const st=i.stats||{},p=i
  ${rd.freq?`<div>Freq</div><div>${(+rd.freq).toFixed(3)} MHz</div><div>Mode</div><div>BW${rd.bw} SF${rd.sf} CR${rd.cr}</div>`:""}
  ${rd.path_hash?`<div>Path/ACK</div><div>${rd.path_hash}-byte / ${rd.multi_acks?"double":"single"}</div>`:""}${rd.tx_power!=null?`<div>TX power</div><div>${rd.tx_power} dBm</div>`:""}</div>`;
  // traffic: packets/min gauge (last 15 min), like the Pi screen
- const up=st.uptime_secs||0,duty=up?100*(st.tx_air_secs||0)/up:0,gg=i.gauge||{},rt=gg.rate,GM=40,fv=x=>x==null?"--":Math.round(x);
- const zc=rt==null?"var(--dim)":rt<8?"var(--green)":rt<32?"var(--amber)":"var(--red)",pt=(v,r)=>{const a=Math.PI*(1-v/GM);return(100+r*Math.cos(a)).toFixed(1)+" "+(100-r*Math.sin(a)).toFixed(1)},band=(v0,v1,c)=>{let o="",n="";for(let k=0;k<=12;k++){o+=(k?"L":"M")+pt(v0+(v1-v0)*k/12,92)}for(let k=12;k>=0;k--){n+="L"+pt(v0+(v1-v0)*k/12,66)}return`<path d="${o}${n}Z" fill="${c}"/>`};
- const nv=Math.min(rt||0,GM),na=Math.PI*(1-nv/GM);
- $("#h-traf").innerHTML=`<div class="th"><b>Traffic</b><span style="color:${zc}">${rt!=null?Math.round(rt)+"/min":""}</span></div><div class="sm">now ${fv(gg.now)} · floor ${fv(gg.floor)} · peak ${fv(gg.peak)} · ${gg.mins||15}m</div>
- <div style="flex:1;min-height:36px;overflow:hidden;padding:2px 0"><svg viewBox="-14 -6 228 140" style="width:100%;height:100%;display:block">${band(0,8,"var(--green)")}${band(8,32,"var(--amber)")}${band(32,40,"var(--red)")}<line x1="100" y1="100" x2="${(100+78*Math.cos(na)).toFixed(1)}" y2="${(100-78*Math.sin(na)).toFixed(1)}" stroke="#f5f5fa" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="#f5f5fa"/><text x="100" y="128" text-anchor="middle" font-size="20" font-weight="700" fill="currentColor">${rt!=null?Math.round(rt):"--"}</text></svg></div>
- <div class="sm" style="text-align:center">packets / min</div><div class="sm" style="font-size:12px">rx ${st.recv||0} · tx ${st.sent||0} · airtime ${duty.toFixed(1)}%</div>`;
+ const up=st.uptime_secs||0,duty=up?100*(st.tx_air_secs||0)/up:0,gg=i.gauge||{},rt=gg.rate||0,GM=gg.scale||20,fv=x=>x==null?"--":Math.round(x);
+ const heat=f=>{f=Math.max(0,Math.min(1,f));const g=[48,209,88],y=[255,214,10],r=[216,37,59],h=f<.5,a=h?g:y,b=h?y:r,t=h?f/.5:(f-.5)/.5;return"rgb("+[0,1,2].map(k=>Math.round(a[k]+(b[k]-a[k])*t)).join(",")+")"},zc=heat(gg.heat||0);
+ const pt=(v,r)=>{const a=Math.PI*(1-v);return(100+r*Math.cos(a)).toFixed(1)+" "+(100-r*Math.sin(a)).toFixed(1)},band=(v0,v1,c)=>{let o="",n="";for(let k=0;k<=12;k++){o+=(k?"L":"M")+pt(v0+(v1-v0)*k/12,92)}for(let k=12;k>=0;k--){n+="L"+pt(v0+(v1-v0)*k/12,66)}return`<path d="${o}${n}Z" fill="${c}"/>`};
+ const na=Math.PI*(1-Math.min(rt,GM)/GM),cs=gg.cats||{},CL=[["Adverts","var(--amber)",cs.adv||0],["Messages","var(--blue)",cs.msg||0],["Acks","var(--dim)",cs.ack||0],["Other","var(--cyan)",cs.oth||0]].filter(x=>x[2]),tot=CL.reduce((a,x)=>a+x[2],0);
+ $("#h-traf").innerHTML=`<div class="th"><b>Traffic</b><span style="color:${zc}">${rt}/min</span></div><div class="sm">now ${fv(gg.now)} · floor ${fv(gg.floor)} · peak ${fv(gg.peak)} · ${gg.mins||15}m</div>
+ <div style="flex:1;min-height:36px;overflow:hidden;padding:2px 0"><svg viewBox="-14 -6 228 140" style="width:100%;height:100%;display:block">${band(0,.25,"var(--green)")}${band(.25,.75,"var(--amber)")}${band(.75,1,"var(--red)")}<line x1="100" y1="100" x2="${(100+78*Math.cos(na)).toFixed(1)}" y2="${(100-78*Math.sin(na)).toFixed(1)}" stroke="#f5f5fa" stroke-width="4" stroke-linecap="round"/><circle cx="100" cy="100" r="7" fill="#f5f5fa"/><text x="100" y="128" text-anchor="middle" font-size="20" font-weight="700" fill="currentColor">${rt}</text></svg></div>
+ <div class="sm" style="text-align:center">packets / min</div>${tot?`<div class="trb" style="display:flex;height:8px;border-radius:4px;overflow:hidden;margin:4px 0;background:#282830">${CL.map(x=>`<i style="width:${100*x[2]/tot}%;background:${x[1]}"></i>`).join("")}</div><div class="sm trl" style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px">${CL.map(x=>`<span><i style="display:inline-block;width:7px;height:7px;border-radius:50%;background:${x[1]};margin-right:3px"></i>${x[0]} ${Math.floor(100*x[2]/tot)}%</span>`).join("")}</div>`:""}<div class="sm" style="font-size:12px">rx ${st.recv||0} · tx ${st.sent||0} · airtime ${duty.toFixed(1)}%</div>`;
  // system
  const t=p.temp,cpu=p.cpu,rows=[];rows.push([p.cpus&&p.cpus.length?"CPU cores":"CPU",[p.cpus&&p.cpus.length?p.cpus.map(c=>Math.round(c)).join("·")+"%":cpu!=null?Math.round(cpu)+"% busy":"",t!=null?t.toFixed(0)+"°C":""].filter(Boolean).join(" · ")||"-",(t||0)>75||(cpu||0)>90||Math.max(0,...(p.cpus||[]))>95?"var(--red)":(t||0)>65?"var(--amber)":""]);
  if(p.mem_total){const pc=100*p.mem_used/p.mem_total;rows.push(["Memory",`${Math.round(p.mem_used)} / ${Math.round(p.mem_total)} MB`,pc>90?"var(--red)":pc>75?"var(--amber)":""])}

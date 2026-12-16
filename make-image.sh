@@ -70,7 +70,7 @@ printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"; chmod 755 "$MNT/us
 # ---------------------------------------------------------------- install ---
 say "Running the MeshTerm installer inside the image"
 mkdir -p "$MNT/tmp/meshterm"
-for f in install.sh meshterm.py meshdash.py meshlite.py mapdl.py mapdata.py webui.py bugreport.py report-url meshterm-launch meshterm-update update-key.pub update-url \
+for f in install.sh meshterm.py meshdash.py meshlite.py mapdl.py vncsrv.py mapdata.py webui.py bugreport.py report-url meshterm-launch meshterm-update update-key.pub update-url \
          meshterm.conf README.md CHANGELOG.json apple-touch-icon.png icon-192.png icon-512.png favicon.png; do
   [ -f "$SRC_DIR/$f" ] && cp "$SRC_DIR/$f" "$MNT/tmp/meshterm/"
 done

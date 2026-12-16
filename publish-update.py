@@ -24,9 +24,9 @@ import tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = os.path.expanduser("~/.meshterm-signing/update-key.pem")
 REMOTE = "gdrive:MeshTerm/updates"
-FILES = {"meshterm.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "meshterm-launch": "755", "meshterm-update": "755",
+FILES = {"meshterm.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "vncsrv.py": "644", "meshterm-launch": "755", "meshterm-update": "755",
          "mapdata.py": "644", "webui.py": "644", "bugreport.py": "644", "update-url": "644",
-         "report-url": "644", "custom-fw-url": "644", "CHANGELOG.json": "644", "seed-contacts.json": "644",
+         "report-url": "644", "custom-fw-url": "644", "CHANGELOG.json": "644",
          "apple-touch-icon.png": "644", "icon-192.png": "644", "icon-512.png": "644", "favicon.png": "644"}
 APT = ["python3-pygame", "libegl1", "libegl-mesa0", "libgles2", "libgl1-mesa-dri", "fonts-dejavu-core",
        "fonts-noto-core", "fonts-noto-color-emoji", "python3-qrcode", "openssl"]

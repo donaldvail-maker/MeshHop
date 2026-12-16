@@ -63,7 +63,7 @@ import time
 import traceback
 from collections import deque
 
-VERSION = "1.8.167"
+VERSION = "1.8.178"
 UPDATER = "/opt/meshterm/meshterm-update"
 
 
@@ -100,6 +100,8 @@ DEFAULTS = {
     "my_location": "",         # "lat,lon" for distance/bearing if the radio has no location set
     "radio_preset": "usa",     # usa, or custom "freq,bw,sf,cr" (e.g. 910.525,62.5,7,5), or "leave"
 }
+
+LAUNCHER = bool(os.environ.get("SDRTERM_LAUNCHER"))        # started by the SDRTerm launcher, not by systemd
 
 RADIO_PRESETS = {               # MeshCore regional presets: (MHz, kHz, SF, CR)
     "usa": (910.525, 62.5, 7, 5),   # USA/Canada (Recommended)
@@ -1015,7 +1017,6 @@ class App:
         await self.load_device_info()
         await self.load_channels()
         await self.load_contacts()
-        await self.seed_contacts()
         await self.refresh_battery()
         await self.refresh_stats()
         await self.refresh_telemetry()
@@ -1171,34 +1172,6 @@ class App:
         self.reorder()
 
     # ---------------- radio swap: keep the identity when changing radios
-    async def seed_contacts(self):
-        """One-time: add the nodes listed in seed-contacts.json (the developers' own nodes) so they can DM each
-        other. Runs once per data folder (marker file); skips our own key and nodes already known. Remove in the next release."""
-        marker = os.path.join(DATA_DIR, "seed-contacts.done")
-        try:
-            if os.path.exists(marker):
-                return
-            path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed-contacts.json")
-            if not os.path.exists(path):
-                return
-            with open(path) as f:
-                seeds = json.load(f)
-            me = self.my_pubkey()
-            known = {c.get("public_key", "") for c in self.all_contacts()}
-            added = []
-            for sd in seeds:
-                pk = str(sd.get("public_key", "")).lower()
-                if len(pk) != 64 or pk == me or pk in known:
-                    continue
-                await self.contact_add({"public_key": pk, "adv_name": sd.get("adv_name") or pk[:8],
-                                        "type": int(sd.get("type") or 1), "flags": 0, "out_path_len": -1, "out_path": ""})
-                added.append(sd.get("adv_name") or pk[:8])
-            dlog("seed contacts: added %d (%s), skipped %d" % (len(added), ", ".join(added), len(seeds) - len(added)))
-            with open(marker, "w") as f:
-                f.write(str(int(time.time())))
-        except Exception as e:
-            dlog("seed contacts failed: %r" % (e,))
-
     def my_pubkey(self):
         return ((getattr(self.mc, "self_info", None) or {}).get("public_key") or "").lower() if self.mc else ""
 
@@ -1411,6 +1384,7 @@ class App:
         "Type a command, with or without the leading /.  Up/Down recalls earlier ones.",
         "/join #name | /leave | /channels      channels",
         "/autofav on|off      add people you message to favorites",
+        "/vnc on|off          share this screen with a VNC viewer (LAN only, password)",
         "/name New Name | /location lat,lon    this node",
         "/find words [user:x] [channel:n]      search every chat",
         "/blaster on|off  /outpost on|off      RF Blaster, listen-only mode",
@@ -1423,6 +1397,7 @@ class App:
         "/firmware                             check the radio's firmware",
         "/radio retire|restore                 swap radios, keep identity",
         "/ui lite                              MeshTerm Lite, the light screen (mouse + keyboard, for slow Pis)",
+        "/quit                                 go back to the launcher menu (only when started by the launcher)",
         "/ui text                              plain text screen",
         "clear                                 empty this console",
     ]
@@ -1516,6 +1491,18 @@ class App:
         cmd, args = parts[0].lower(), parts[1:]
         if cmd in ("/help", "/?"):
             self.modal = "help"
+        elif cmd == "/vnc":
+            a = args[0].lower() if args else ""
+            if a in ("on", "off"):
+                save_override({"vnc": a})
+                if a == "on" and not str(CFG.get("vnc_password", "")).strip():
+                    import secrets as _sec
+                    save_override({"vnc_password": _sec.token_urlsafe(8).replace("-", "x").replace("_", "y")[:8]})
+            elif a in ("password", "pass") and len(args) >= 2:
+                save_override({"vnc_password": args[1][:8]})
+            on = str(CFG.get("vnc", "off")).lower() in ("on", "yes", "true", "1")
+            self.set_status("Screen sharing (VNC) " + (f"ON: {(self.pi or {}).get('ip') or 'this Pi'}:{CFG.get('vnc_port', 5900)}  password {str(CFG.get('vnc_password', ''))[:8]}"
+                                                      if on else "OFF") + "   (/vnc on | off | password XXXXXXXX)")
         elif cmd == "/autofav":
             a = args[0].lower() if args else ""
             if a in ("on", "off"):
@@ -1538,6 +1525,14 @@ class App:
             except OSError as e:
                 return self.set_status(f"Couldn't switch interface: {e}")
             self.set_status(f"Switching to the {want} interface...")
+            self.quit_code = 75 if LAUNCHER else 0       # 75 = the launcher starts MeshTerm again (systemd does that otherwise)
+            self.quit_requested = True
+        elif cmd == "/quit":
+            if not LAUNCHER:
+                return self.set_status("Not started from the launcher - nothing to go back to")
+            dlog("quit to launcher")
+            self.set_status("Back to the launcher...")
+            self.quit_code = 0
             self.quit_requested = True
         elif cmd == "/name":
             new = " ".join(args).strip()
@@ -3043,6 +3038,9 @@ class App:
         """A node we don't have as a contact advertised (radio is in manual-add mode)."""
         c = dict(ev.payload or {})
         pk = c.get("public_key")
+        dlog("new-contact event: %s %s type %s hops %s known=%s node_autoadd=%s" % (
+            str(pk)[:12], clean(str(c.get("adv_name") or "")), c.get("type"), c.get("out_path_len"),
+            pk in self.nodedb, CFG.get("node_autoadd", "yes")))
         if pk and (pk in self.nodedb or (CFG.get("node_autoadd", "yes").strip().lower() != "no"
                                          and self.autoadd_allowed(c))):
             new = pk not in self.nodedb
@@ -3070,6 +3068,7 @@ class App:
         self.heard_from(pk)
         known = {c.get("public_key", "") for c in self.all_contacts()}
         if pk and pk not in known and not self.contacts_stale:
+            dlog("advert from unknown node %s: the radio may have added it, refreshing contacts soon" % pk[:12])
             self.contacts_stale = time.time()  # auto-added by the radio - fetch it soon
 
     async def _contact_cmd(self, label, coro, ok_msg):
@@ -3257,20 +3256,69 @@ class App:
         except (OSError, ValueError, TypeError, IndexError):
             pass
 
+    def power_overall(self):
+        """One verdict from every power source: (word, level), level 0 good / 1 watch / 2 bad.
+        Looks at the Pi's supply (under-voltage flags, 5 V input on a Pi 5), USB over-current trips and,
+        when the radio has a battery, its charge."""
+        pi = self.pi or {}
+        _, lv = self.pi_power(pi)
+        why = "Pi supply" if lv else ""
+        if pi.get("usb_trips", 0):
+            lv, why = max(lv, 1), "USB dipped"
+        try:
+            has, _ = self.battery_state() if self.connected else (None, "")
+            mv = (self.stats or {}).get("battery_mv")
+            if has and mv:
+                pc = 100 * (mv - 3300) / 900.0
+                bl = 2 if pc < 10 else 1 if pc < 25 else 0
+                if bl > lv or (bl and not why):
+                    why = "battery low"
+                lv = max(lv, bl)
+        except Exception:
+            pass
+        return ("GOOD", "CHECK", "BAD")[lv], lv, why
+
+    @staticmethod
+    def pi_power(pi):
+        """(text, level) for the Pi's own supply: the 5 V input voltage when the board can read it (Pi 5), plus the
+        firmware's under-voltage flags. level 0 = fine, 1 = watch, 2 = bad."""
+        th = (pi or {}).get("throttled") or 0
+        v5 = (pi or {}).get("v5")
+        if th & 0x1:
+            st, lv = "UNDER-VOLTAGE", 2
+        elif th & 0x6:
+            st, lv = "slowed", 1
+        elif th & 0x10000:
+            st, lv = "OK (dipped earlier)", 1
+        else:
+            st, lv = "OK", 0
+        if v5 is not None:
+            lv = max(lv, 2 if v5 < 4.65 else 1 if v5 < 4.8 else 0)
+            return "%.2f V  %s" % (v5, st), lv
+        return st, lv
+
     def traffic_gauge(self, mins=15):
-        """Home 'Traffic' gauge: packets/min over the last `mins`, noise now / floor (median) and the strongest packet."""
+        """Home 'Traffic' tile: packets/min (average of the last 5 one-minute buckets), dial scale, on-the-air
+        breakdown, and noise now / floor (median) / strongest packet over the last `mins`."""
         now = time.time()
-        rate = None
-        rh = getattr(self, "rx_hist", None)
-        if rh and len(rh) >= 2:
-            old = next((p for p in rh if now - p[0] <= mins * 60), rh[0])
-            dt = rh[-1][0] - old[0]
-            if dt >= 60 and rh[-1][1] >= old[1]:
-                rate = (rh[-1][1] - old[1]) * 60.0 / dt
+        cut = now - mins * 60
+        pm = [0] * mins
+        cats = {"adv": 0, "msg": 0, "ack": 0, "oth": 0}
+        for p in self.packets:
+            t = p.get("ts", 0)
+            if t < cut:
+                continue
+            pm[min(mins - 1, int((t - cut) / 60))] += 1
+            k = p.get("type")
+            cats["adv" if k == "ADVERT" else "msg" if k in ("TXT_MSG", "GRP_TXT") else "ack" if k == "ACK" else "oth"] += 1
+        rate = int(round(sum(pm[-5:]) / 5.0))
+        mx = max(max(pm), 1)
+        scale = max(20, ((mx + 9) // 10) * 10)
         h = [x for x in self.signal_history() if now - x[0] <= mins * 60]
         nfs = sorted(x[1] for x in h if x[1] is not None)
         pk = [x[2] for x in h if x[2] is not None]
-        return {"rate": round(rate, 1) if rate is not None else None, "now": h[-1][1] if h else None,
+        return {"rate": rate, "scale": scale, "heat": rate / float(mx), "cats": cats, "pm": pm,
+                "now": h[-1][1] if h else None,
                 "floor": nfs[len(nfs) // 2] if nfs else None, "peak": max(pk) if pk else None, "mins": mins}
 
     def signal_history(self):
@@ -3445,6 +3493,15 @@ class App:
             x["throttled"] = int(r.stdout.strip().split("=")[1], 16)
         except Exception:
             pass
+        if not hasattr(self, "_pmic") or self._pmic:        # Pi 5 only: the supply voltage on the 5 V input
+            try:
+                r = subprocess.run(["vcgencmd", "pmic_read_adc", "EXT5V_V"], capture_output=True, text=True, timeout=2)
+                m = re.search(r"=\s*([0-9.]+)V", r.stdout)
+                self._pmic = bool(m)
+                if m:
+                    x["v5"] = float(m.group(1))
+            except Exception:
+                self._pmic = False
         if not hasattr(self, "_pi_model"):
             try:
                 with open("/proc/device-tree/model") as f:
@@ -3947,6 +4004,14 @@ class App:
                     return self.tool_log(pk, "Telemetry: no reply - on that node, turn on telemetry sharing for the contact "
                                              f"of this radio{' (key ' + me + '...)' if me else ''}, and check it's in range", "err")
                 vals = []
+                try:
+                    gps = next((it.get("value") for it in lpp or [] if it.get("type") == "gps" and isinstance(it.get("value"), dict)), None)
+                    bat = next((it.get("value") for it in lpp or [] if "volt" in str(it.get("type"))), None)
+                    if gps:
+                        self.track_note(pk, gps.get("latitude"), gps.get("longitude"), "telemetry",
+                                        {"v": round(bat, 2)} if isinstance(bat, (int, float)) else {"x": 1})
+                except Exception as e:
+                    dlog("telemetry track failed: %r" % (e,))
                 for it in lpp or []:
                     v = it.get("value")
                     if isinstance(v, dict):
@@ -5741,6 +5806,116 @@ class App:
                 rec[k] = c[k]
         rec["seen"] = max(rec.get("seen", 0), c.get("last_advert") or 0)
         self._db_dirty = True
+        self.track_note(pk, rec.get("adv_lat"), rec.get("adv_lon"), "advert")
+
+    # ---------------- node tracking: positions heard in adverts / telemetry (passive, nothing is transmitted)
+    TRACK_PATH = os.path.join(DATA_DIR, "tracks.jsonl")
+
+    def track_note(self, pk, lat, lon, src="advert", extra=None):
+        try:
+            lat, lon = float(lat or 0), float(lon or 0)
+            if (abs(lat) < 0.0001 and abs(lon) < 0.0001) or abs(lat) > 90 or abs(lon) > 180:
+                return
+            if str(CFG.get("track_record", "off")).strip().lower() != "on":
+                return
+            last = getattr(self, "_trk_last", None)
+            if last is None:
+                last = self._trk_last = {}
+            old = last.get(pk)
+            if old and not extra:
+                dla, dlo = math.radians(lat - old[0]), math.radians(lon - old[1])
+                h = math.sin(dla / 2) ** 2 + math.cos(math.radians(old[0])) * math.cos(math.radians(lat)) * math.sin(dlo / 2) ** 2
+                if 12742000 * math.asin(math.sqrt(h)) < 15:
+                    return                              # moved less than 15 m
+            last[pk] = (lat, lon)
+            rec = {"k": pk[:12], "t": int(time.time()), "la": round(lat, 5), "lo": round(lon, 5), "s": src}
+            if extra:
+                rec.update(extra)
+            with open(self.TRACK_PATH, "a") as f:
+                f.write(json.dumps(rec, separators=(",", ":")) + "\n")
+            cn = getattr(self, "_trk_n", None)
+            if cn is None:
+                cn = self._trk_n = {}
+            n = cn[pk[:12]] = cn.get(pk[:12], 0) + 1
+            if n > 330:
+                self.track_trim()
+            self.track_ver = getattr(self, "track_ver", 0) + 1
+            self.dirty = True
+            dlog("track %s %.5f,%.5f (%s)" % (pk[:8], lat, lon, src))
+        except Exception as e:
+            dlog("track failed: %r" % (e,))
+
+    def track_trim(self):
+        """Keep only each node's last 300 points."""
+        try:
+            rows = []
+            with open(self.TRACK_PATH) as f:
+                for ln in f:
+                    try:
+                        rows.append(json.loads(ln))
+                    except ValueError:
+                        pass
+            keep, cnt = [], {}
+            for r in reversed(rows):
+                cnt[r["k"]] = cnt.get(r["k"], 0) + 1
+                if cnt[r["k"]] <= 300:
+                    keep.append(r)
+            keep.reverse()
+            with open(self.TRACK_PATH + ".tmp", "w") as f:
+                for r in keep:
+                    f.write(json.dumps(r, separators=(",", ":")) + "\n")
+            os.replace(self.TRACK_PATH + ".tmp", self.TRACK_PATH)
+            self._trk_n = {k: min(v, 300) for k, v in cnt.items()}
+        except Exception as e:
+            dlog("track trim failed: %r" % (e,))
+
+    def track_clear(self):
+        try:
+            os.remove(self.TRACK_PATH)
+        except OSError:
+            pass
+        self._trk_last, self._trk_n, self._trk_cache = {}, {}, None
+        dlog("tracks cleared")
+        return "Trails cleared"
+
+    def track_all(self):
+        """{12-char key: [(lat, lon), ...]} for nodes that have moved (2+ points, last 60 each); cached by file time."""
+        try:
+            m = os.path.getmtime(self.TRACK_PATH)
+        except OSError:
+            return {}
+        c = getattr(self, "_trk_cache", None)
+        if c and c[0] == m:
+            return c[1]
+        d = {}
+        try:
+            with open(self.TRACK_PATH) as f:
+                for ln in f:
+                    try:
+                        r = json.loads(ln)
+                        d.setdefault(r["k"], []).append((r["la"], r["lo"]))
+                    except (ValueError, KeyError):
+                        pass
+        except OSError:
+            return {}
+        d = {k: v[-60:] for k, v in d.items() if len(v) >= 2}
+        self._trk_cache = (m, d)
+        return d
+
+    def track(self, pk, limit=100):
+        """Recorded positions for one node, newest last."""
+        out = []
+        try:
+            with open(self.TRACK_PATH) as f:
+                for ln in f:
+                    if ('"k":"%s"' % pk[:12]) in ln:
+                        try:
+                            out.append(json.loads(ln))
+                        except ValueError:
+                            pass
+        except OSError:
+            pass
+        return out[-limit:]
 
     def radio_capacity(self):
         return int((self.dev_info or {}).get("max_contacts") or CFG.get("radio_contacts", "300") or 300)
@@ -6070,7 +6245,9 @@ class App:
             else:
                 self.beep()
 
-    async def advert(self):
+    async def advert(self, flood=True):
+        """Send this radio's advert: flooded across the mesh, or zero-hop (only radios that hear it directly)."""
+        kind = "Flood" if flood else "Zero-hop"
         if not self.mc:
             return self.set_status("Not connected to the radio")
         wait = ADVERT_COOLDOWN - (time.monotonic() - self.last_advert)
@@ -6078,7 +6255,8 @@ class App:
             return self.set_status(f"Advert already sent - next one allowed in {int(wait)+1}s")
         self.last_advert = time.monotonic()
         try:
-            r = await self.mc.commands.send_advert(flood=True)
+            dlog(f"advert: sending {kind.lower()} advert")
+            r = await self.mc.commands.send_advert(flood=flood)
             if r is None:
                 log("advert: the radio didn't answer")
                 self.set_status("Advert not confirmed - the radio didn't answer. Try again in a minute")
@@ -6086,7 +6264,7 @@ class App:
                 log(f"advert: the radio refused it: {r.payload}")
                 self.set_status(f"The radio refused the advert ({r.payload}) - see the log")
             else:
-                self.set_status("Flood advert sent")
+                self.set_status(f"{kind} advert sent")
         except Exception as e:
             log(f"advert failed: {e}")
             self.set_status(f"Couldn't send the advert ({e}). Try again")
@@ -6207,14 +6385,20 @@ class App:
             await asyncio.sleep(0.01 if got else 0.04)
 
 
+EXIT = [0]
+
+
 def run(scr):
-    asyncio.run(App(scr).main())
+    app = App(scr)
+    asyncio.run(app.main())
+    EXIT[0] = getattr(app, "quit_code", 0)
 
 
 if __name__ == "__main__":
     os.environ.setdefault("ESCDELAY", "25")
     try:
         curses.wrapper(run)
+        sys.exit(EXIT[0])
     except KeyboardInterrupt:
         pass
     except Exception:

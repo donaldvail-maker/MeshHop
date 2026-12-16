@@ -30,7 +30,7 @@ run() {
     start=$(date +%s)
     "$PY" "$1"
     rc=$?
-    if [ $rc -ne 0 ] && [ $(( $(date +%s) - start )) -lt 15 ]; then
+    if [ $rc -ne 0 ] && [ $rc -ne 75 ] && [ $(( $(date +%s) - start )) -lt 15 ]; then
         [ -f "$PENDING" ] && echo $(( $(cat "$DATA/update-fails" 2>/dev/null || echo 0) + 1 )) > "$DATA/update-fails"
         return 99
     fi
