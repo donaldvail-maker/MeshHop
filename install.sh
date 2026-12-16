@@ -233,6 +233,3 @@ The Pi will boot straight into MeshTerm on the screen.
   - Dashboard: F1-F6 screens, mouse works everywhere, F12 saves a screenshot
   - Classic: F10 > X exits to a normal login; 'sudo systemctl start meshterm' brings it back.
 EOF
-
-[meshterm]
-screen_sleep = 1
