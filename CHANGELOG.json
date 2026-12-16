@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.8.179",
+  "date": "2026-12-15",
+  "notes": "Pi screen: \"Quit to launcher\" no longer sits on top of \"Request a feature\" on the System screen.",
+  "details": [
+   "System screen (dashboard): the Quit to launcher button now has its own slot instead of being drawn under Request a feature, so both can be clicked."
+  ]
+ },
+ {
   "version": "1.8.178",
   "date": "2026-12-15",
   "notes": "Pi screen: red \"testing in progress\" frame when the screen is being driven remotely for a test.",

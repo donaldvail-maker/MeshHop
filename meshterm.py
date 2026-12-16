@@ -63,7 +63,7 @@ import time
 import traceback
 from collections import deque
 
-VERSION = "1.8.178"
+VERSION = "1.8.179"
 UPDATER = "/opt/meshterm/meshterm-update"
 
 

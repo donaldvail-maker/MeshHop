@@ -3891,10 +3891,15 @@ class Dash:
         x, y = r.x + S(24), y + bh + S(18)
         self.button((x, y, bw, bh), "Settings", ("screen", "settings"), PURPLE)
         self.button((x + bw + S(20), y, bw, bh), "Report a problem", ("report",), MAGENTA)
-        if core.LAUNCHER:
-            self.button((x + 2 * (bw + S(20)), y, bw, bh), "Quit to launcher",
-                        ("confirm", "Quit to the launcher menu?", ("power", "quit")), CYAN)
         self.button((x + 2 * (bw + S(20)), y, bw, bh), "Request a feature", ("request",), CYAN)
+        if core.LAUNCHER:
+            # own slot: fourth in this row when it fits, else a row of its own (never on top of another button)
+            lx, ly = x + 3 * (bw + S(20)), y
+            if lx + bw > r.right - S(24):
+                lx, ly = x, y + bh + S(18)
+            self.button((lx, ly, bw, bh), "Quit to launcher",
+                        ("confirm", "Quit to the launcher menu?", ("power", "quit")), CYAN)
+            y = ly
         self.text("Sound, theme, layout, remote access and every other option now live under Settings.",
                   (x, y + bh + S(14)), "small", DIM, maxw=r.w - S(48))
 
