@@ -91,7 +91,7 @@ class MapDownloads:
         return changed or self.proc is not None
 
     def stop_for_update(self):
-        """Stop the running download cleanly before MeshTerm restarts for an update. It is NOT marked paused,
+        """Stop the running download cleanly before MeshHop restarts for an update. It is NOT marked paused,
         so it carries on by itself after the restart."""
         if self.proc is not None:
             try:

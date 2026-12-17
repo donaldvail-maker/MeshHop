@@ -1,12 +1,12 @@
-<p align="center"><img src="docs/banner.png" alt="MeshTerm" width="100%"></p>
+<p align="center"><img src="docs/banner.png" alt="MeshHop" width="100%"></p>
 
-# MeshTerm: a desktop-monitor MeshCore terminal for Raspberry Pi + ESP32 or NRF Node via USB
+# MeshHop: a desktop-monitor MeshCore terminal for Raspberry Pi + ESP32 or NRF Node via USB
 
 The Pi boots straight into a full-screen MeshCore chat app on a standard HDMI monitor. The boot skips any services the app doesn't need. The Node does the radio work, and the Pi gives you the monitor and keyboard.
 
-MeshTerm has three interfaces. The **dashboard** is a modern graphical screen for keyboard and mouse, and new installs start in it. **Classic** (MeshTerm Lite) is a small, fast graphical screen for slow, low-memory Pis such as the Pi Zero. The **text** interface is the original compact chat screen. Type `/ui dashboard`, `/ui classic` (or `/ui lite`) or `/ui text` in the message box to switch; the Pi remembers your choice.
+MeshHop has three interfaces. The **dashboard** is a modern graphical screen for keyboard and mouse, and new installs start in it. **Classic** (MeshHop Lite) is a small, fast graphical screen for slow, low-memory Pis such as the Pi Zero. The **text** interface is the original compact chat screen. Type `/ui dashboard`, `/ui classic` (or `/ui lite`) or `/ui text` in the message box to switch; the Pi remembers your choice.
 
-![MeshTerm dashboard, Home screen](docs/dashboard.png)
+![MeshHop dashboard, Home screen](docs/dashboard.png)
 
 ## Dashboard
 The dashboard draws straight to the monitor with pygame, with no desktop. It has six screens, each opened with a key or from the icon rail on the left:
@@ -22,7 +22,7 @@ The dashboard draws straight to the monitor with pygame, with no desktop. It has
 
 Other keys: Ctrl+A sends an advert, F12 saves a screenshot, and the mouse works on everything.
 
-**Contacts.** By default the radio adds every node it hears. To pick them yourself, open Nodes > **+ Add contact** and turn **Auto-add** off: nodes you hear then wait in "Heard nearby" until you click **Add**. To swap contacts in person, open **My contact card**: the MeshCore phone app can scan its QR code (⋮ > Add Contact > Scan QR Code). Another MeshTerm can add you by typing `/add` followed by your card text.
+**Contacts.** By default the radio adds every node it hears. To pick them yourself, open Nodes > **+ Add contact** and turn **Auto-add** off: nodes you hear then wait in "Heard nearby" until you click **Add**. To swap contacts in person, open **My contact card**: the MeshCore phone app can scan its QR code (⋮ > Add Contact > Scan QR Code). Another MeshHop can add you by typing `/add` followed by your card text.
 
 **Settings that stick.** Name, TX power, location and auto-add are stored on the radio itself. Region/frequency, path hash and ACK choices are also saved in `/var/lib/meshterm/settings.conf` and re-applied every time the radio connects (delete that file to go back to `/etc/meshterm.conf`).
 
@@ -30,16 +30,16 @@ Other keys: Ctrl+A sends an advert, F12 saves a screenshot, and the mouse works 
 
 If the dashboard can't start (for example no monitor at boot), the Pi falls back to a lighter interface by itself.
 
-## Classic interface (MeshTerm Lite)
+## Classic interface (MeshHop Lite)
 Classic is a small, fast screen in the style of an early-90s desktop, built for slow, low-memory Pis (Pi Zero and similar). It uses the same radio core as the dashboard (messaging, contacts, updates), but draws a fixed 640x400 picture that is stretched to the monitor, with one bitmap font, no map tiles, blur or animation, and it redraws only when something changes. Mouse and keyboard both work. Switch with `/ui classic` (or `/ui lite`), and back with `/ui dashboard`.
 
-![MeshTerm Lite, Home screen](docs/lite.png)
+![MeshHop Lite, Home screen](docs/lite.png)
 
 ## Text interface
 The text screen has three panes: conversations on the left, the chat in the middle, and node and contact details on the right. Senders are color-coded, timestamps and names line up in columns, and each new day gets a divider. A function-key bar stays at the bottom. The right pane hides itself when the screen is under 140 columns wide.
 
 ```
-  MeshTerm   My T-Term   [RADIO LINKED]                                      Sat Dec 05  11:11
+  MeshHop   My T-Term   [RADIO LINKED]                                      Sat Dec 05  11:11
  CHANNELS (2)            │ @Example Node 2   - direct message, 2 messages     │ THIS NODE
   #Public                │                                                    │ Name      My T-Term
   #Local                 │                                                    │ Radio     linked
@@ -73,7 +73,7 @@ The Pi has no desktop, so the monitor shows the Linux text console, and the cons
 To change the size after installing: `sudo dpkg-reconfigure console-setup`, or re-run `sudo ./install.sh --font 16x32`.
 
 ## One-time radio setup
-MeshTerm uses whatever is stored on the radio: its name, its radio preset (frequency, SF and BW for your region), its channels and its contacts. Set these once from the MeshCore web app (app.meshcore.nz, connected over USB serial in Chrome) or with `meshcore-cli`. Then plug the Heltec into the Pi.
+MeshHop uses whatever is stored on the radio: its name, its radio preset (frequency, SF and BW for your region), its channels and its contacts. Set these once from the MeshCore web app (app.meshcore.nz, connected over USB serial in Chrome) or with `meshcore-cli`. Then plug the Heltec into the Pi.
 
 ## Install
 1. Use Raspberry Pi Imager to write **Raspberry Pi OS Lite** (Bookworm) to an SD card. In the Imager settings, set the user, Wi-Fi and SSH.
@@ -99,7 +99,7 @@ MeshTerm uses whatever is stored on the radio: its name, its radio preset (frequ
 - **Boot**: a systemd service owns tty1 in place of the login prompt and restarts on its own if it ever crashes. The default target is multi-user, so no desktop ever loads.
 - **Quiet boot**: no rainbow splash, boot messages moved to tty3, no Pi logo, no boot delay, and no screen blanking, so the monitor stays on.
 - **Services turned off**: Bluetooth, avahi, triggerhappy, ModemManager, CUPS, the apt/man-db timers, the swapfile, udisks, the desktop login (if present) and wait-online. Logs are kept in RAM.
-- **Radio name**: a udev rule makes the radio (Heltec, RAK, Seeed...) show up as `/dev/meshradio`. If you unplug it and plug it back in, MeshTerm reconnects by itself.
+- **Radio name**: a udev rule makes the radio (Heltec, RAK, Seeed...) show up as `/dev/meshradio`. If you unplug it and plug it back in, MeshHop reconnects by itself.
 
 ## Text interface keys
 | Key | Action |
@@ -139,4 +139,4 @@ Delivery marks on your DMs: `[..]` sending, `[ok]` acknowledged, `[?]` no acknow
 
 ## License
 
-MeshTerm is source-available, not open source. You may read the code and run MeshTerm on your own devices, but you may not copy, redistribute, sell or make derivative versions of it. See the LICENSE file for the full terms. Versions up to 1.8.165 were published under the MIT License.
+MeshHop is source-available, not open source. You may read the code and run MeshHop on your own devices, but you may not copy, redistribute, sell or make derivative versions of it. See the LICENSE file for the full terms. Versions up to 1.8.165 were published under the MIT License.

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""MeshTerm screen sharing (VNC).
+"""MeshHop screen sharing (VNC).
 
-A small RFB 3.8 server so a Windows/Mac/Linux VNC viewer can see and control the MeshTerm screen.
-MeshTerm draws straight to the display (no desktop session), so ordinary VNC servers cannot share it.
+A small RFB 3.8 server so a Windows/Mac/Linux VNC viewer can see and control the MeshHop screen.
+MeshHop draws straight to the display (no desktop session), so ordinary VNC servers cannot share it.
 
 Layout, to keep the main screen loop cheap:
   * The server runs as its OWN process ("serve"), pinned to the least busy CPU core and niced, so the
@@ -152,7 +152,7 @@ class Server:
         self.fails = 0
         writer.write(struct.pack(">I", 0))
         await reader.readexactly(1)                              # ClientInit (shared flag)
-        name = b"MeshTerm"
+        name = b"MeshHop"
         writer.write(struct.pack(">HH", self.w, self.h) +
                      struct.pack(">BBBBHHHBBB3x", 32, 24, 0, 1, 255, 255, 255, 16, 8, 0) +
                      struct.pack(">I", len(name)) + name)
@@ -475,4 +475,4 @@ if __name__ == "__main__":
     if len(sys.argv) >= 6 and sys.argv[1] == "serve":
         serve(sys.argv[2:])
     else:
-        print("usage: vncsrv.py serve PORT SHMNAME WIDTH HEIGHT   (started by MeshTerm; password in env VNC_PASSWORD)")
+        print("usage: vncsrv.py serve PORT SHMNAME WIDTH HEIGHT   (started by MeshHop; password in env VNC_PASSWORD)")

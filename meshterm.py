@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MeshTerm - a single-purpose, full-screen MeshCore messaging terminal.
+MeshHop - a single-purpose, full-screen MeshCore messaging terminal.
 
 Hardware: Raspberry Pi + a MeshCore radio flashed with "Companion Radio (USB)" firmware -
 Heltec V3/V4 and other ESP32 boards, RAK4631 / WisMesh and other nRF52 boards, Seeed, LilyGO...
@@ -23,20 +23,20 @@ Commands (type in the message box)
   /add meshcore://… add a contact from its contact card
   /autoadd on|off   on: the radio adds every node it hears as a contact
   /location lat,lon set this node's location (for distances and the radar)
-  /update           check for a MeshTerm update (/update install, /update usb, /update undo)
+  /update           check for a MeshHop update (/update install, /update usb, /update undo)
   /remote           remote access from a phone or computer browser (/remote on, /remote off, /remote password NEW)
-  /report [what]    send a problem report with the logs to the MeshTerm maintainer
-  /request idea     send a feature request to the MeshTerm maintainer
+  /report [what]    send a problem report with the logs to the MeshHop maintainer
+  /request idea     send a feature request to the MeshHop maintainer
   /nick Name        give the open direct-message contact a nickname (/nick alone removes it)
   /blaster on|off   RF blaster mode: floods every message, retries faster (more airtime)
   /nodebackup       save every node (keys), favorites and nicknames;  /noderestore NAME brings one back
-  /backup           save your MeshTerm settings to a file;  /restore NAME brings one back (/restore lists them)
+  /backup           save your MeshHop settings to a file;  /restore NAME brings one back (/restore lists them)
   /useroute         in a direct chat: use the path their last message arrived on as your route to them
   /regions          in a repeater chat: ask the repeater which regions it knows
   /find words       search every chat (user:name channel:name limit it)
   /autoadvert T     send a flood advert on a schedule: off, 6h, 12h or 24h
   /outpost on|off   outpost mode: listen only, never transmits (watch who is out there)
-  /offline on|off   offline mode: MeshTerm stops using the internet (updates, reports, online maps)
+  /offline on|off   offline mode: MeshHop stops using the internet (updates, reports, online maps)
   /theme T          dashboard colours: normal, dark, or night (dim red for low light)
   /fav              star or unstar the open direct-message contact (favorites are listed first)
   /radio            swap radios but keep your identity: /radio retire on the old radio (back up, then give it
@@ -304,7 +304,7 @@ def contact_url(ct):
 
 
 def offline_mode():
-    """True when the user has cut MeshTerm off from the internet (System > Offline mode)."""
+    """True when the user has cut MeshHop off from the internet (System > Offline mode)."""
     return CFG.get("offline", "no").strip().lower() in ("yes", "on", "true", "1")
 
 
@@ -320,7 +320,7 @@ def save_override(values):
         dlog("setting: %s=%s" % (k, "(hidden)" if any(x in k.lower() for x in _SECRET_KEYS) else str(v)[:80]))
     tmp = OVERRIDE_PATH + ".tmp"
     with open(tmp, "w") as f:
-        f.write("# Written by MeshTerm when you change settings on screen. Delete to go back to /etc/meshterm.conf\n")
+        f.write("# Written by MeshHop when you change settings on screen. Delete to go back to /etc/meshterm.conf\n")
         cp.write(f)
     os.replace(tmp, OVERRIDE_PATH)
 
@@ -769,7 +769,7 @@ class App:
         p = CFG.get("port")
         if p and p != "auto":
             return p if os.path.exists(p) else None
-        # keep using the radio MeshTerm used before: a radio plugged in later (say one to be flashed) must not take over
+        # keep using the radio MeshHop used before: a radio plugged in later (say one to be flashed) must not take over
         rid = getattr(self, "port_id", "")
         if not rid:
             try:
@@ -1062,12 +1062,12 @@ class App:
         info = getattr(mc, "self_info", None) or {}
         if "node_autoadd" not in CFG:                 # first run with the Pi node list: keep the user's choice
             save_override({"node_autoadd": "no" if info.get("manual_add_contacts") else "yes"})
-        if not info.get("manual_add_contacts"):       # MeshTerm decides what goes on the radio, not the radio
+        if not info.get("manual_add_contacts"):       # MeshHop decides what goes on the radio, not the radio
             try:
                 r = await asyncio.wait_for(mc.commands.set_manual_add_contacts(True), timeout=6)
                 if r is not None and r.type != EventType.ERROR:
                     info["manual_add_contacts"] = 1
-                    log("radio set to manual contact adding (MeshTerm manages the radio's contact list)")
+                    log("radio set to manual contact adding (MeshHop manages the radio's contact list)")
             except Exception as e:
                 log(f"set manual add failed: {e!r}")
         if CFG.get("radio_autoadd", "contacts").strip().lower() != "leave":   # radio adds chat contacts only, replacing the oldest when full
@@ -1267,7 +1267,7 @@ class App:
         self.node_name = spare
         log(f"old radio retired: new identity {newpub[:12]}")
         self.ident_note(f"Done. This radio is now '{spare}' with a new identity and can't clash with you. "
-                        "Unplug it now and plug in the new radio - MeshTerm will offer to move your identity onto it.",
+                        "Unplug it now and plug in the new radio - MeshHop will offer to move your identity onto it.",
                         done=True)
 
     async def identity_check(self):
@@ -1329,7 +1329,7 @@ class App:
         self.ident_offer = None
         self.ident_note("Identity loaded. Copying settings...", busy=True)
         info = b.get("self_info", {})
-        await self._rcmd(mc.commands.set_name(b.get("name") or "MeshTerm"))
+        await self._rcmd(mc.commands.set_name(b.get("name") or "MeshHop"))
         if info.get("adv_lat") or info.get("adv_lon"):
             await self._rcmd(mc.commands.set_coords(info.get("adv_lat", 0), info.get("adv_lon", 0)))
         try:
@@ -1396,7 +1396,7 @@ class App:
         "/update | /report [what] | /request   updates and feedback",
         "/firmware                             check the radio's firmware",
         "/radio retire|restore                 swap radios, keep identity",
-        "/ui lite                              MeshTerm Lite, the light screen (mouse + keyboard, for slow Pis)",
+        "/ui lite                              MeshHop Lite, the light screen (mouse + keyboard, for slow Pis)",
         "/quit                                 go back to the launcher menu (only when started by the launcher)",
         "/ui text                              plain text screen",
         "clear                                 empty this console",
@@ -1525,7 +1525,7 @@ class App:
             except OSError as e:
                 return self.set_status(f"Couldn't switch interface: {e}")
             self.set_status(f"Switching to the {want} interface...")
-            self.quit_code = 75 if LAUNCHER else 0       # 75 = the launcher starts MeshTerm again (systemd does that otherwise)
+            self.quit_code = 75 if LAUNCHER else 0       # 75 = the launcher starts MeshHop again (systemd does that otherwise)
             self.quit_requested = True
         elif cmd == "/quit":
             if not LAUNCHER:
@@ -1905,7 +1905,7 @@ class App:
                 dlog(f"pre-update hook: {ex}")
         r = await self.run_updater(source, sudo=True)
         if r.get("ok") and r.get("installed"):
-            self.update.update(state="restarting", msg=f"Installed {r['installed']} - restarting MeshTerm...")
+            self.update.update(state="restarting", msg=f"Installed {r['installed']} - restarting MeshHop...")
         elif r.get("ok"):
             self.update.update(state="current", msg=r.get("msg", "Done"))
         else:
@@ -1945,7 +1945,7 @@ class App:
     @staticmethod
     def _http_json(url):
         import urllib.request
-        req = urllib.request.Request(url, headers={"User-Agent": "MeshTerm", "Accept": "application/vnd.github+json"})
+        req = urllib.request.Request(url, headers={"User-Agent": "MeshHop", "Accept": "application/vnd.github+json"})
         with urllib.request.urlopen(req, timeout=20) as r:
             return json.loads(r.read().decode())
 
@@ -2023,7 +2023,7 @@ class App:
     @staticmethod
     def _download(url, path, limit=8 * 1024 * 1024):
         import urllib.request
-        req = urllib.request.Request(url, headers={"User-Agent": "MeshTerm"})
+        req = urllib.request.Request(url, headers={"User-Agent": "MeshHop"})
         with urllib.request.urlopen(req, timeout=60) as r, open(path, "wb") as f:
             n = 0
             while True:
@@ -2143,7 +2143,7 @@ class App:
             dlog(f"firmware: on-connect check failed: {ex!r}")
 
     def fw_ports(self):
-        """Radios plugged into this Pi (USB serial devices), the one MeshTerm is connected to first."""
+        """Radios plugged into this Pi (USB serial devices), the one MeshHop is connected to first."""
         mine = getattr(self, "port_real", None) or (os.path.realpath(self.port) if getattr(self, "port", None) else None)
         out = []
         for p in sorted(glob.glob("/dev/serial/by-id/*")):
@@ -2194,7 +2194,7 @@ class App:
 
     async def fw_flash(self, port=None, job=None):
         """Download a firmware file, put the radio into its update mode and write it. Takes about a minute.
-        With no arguments: the radio MeshTerm is using, with the official release for it."""
+        With no arguments: the radio MeshHop is using, with the official release for it."""
         if getattr(self, "flashing", False):
             return
         fw = getattr(self, "fw", None) or {}
@@ -2556,7 +2556,7 @@ class App:
             self.update.update(state="", msg="")
             asyncio.create_task(self.check_update(quiet=True))
         self.dirty = True
-        return ("Offline mode ON - Wi-Fi is switched off and MeshTerm won't use the internet" if on else
+        return ("Offline mode ON - Wi-Fi is switched off and MeshHop won't use the internet" if on else
                 "Offline mode off - internet features are back")
 
     def set_nick(self, pk, nick):
@@ -2597,7 +2597,7 @@ class App:
         try:
             import bugreport
         except ImportError:
-            return False, "Feature requests need a newer MeshTerm"
+            return False, "Feature requests need a newer MeshHop"
         node = self.node_name if self.node_name and self.node_name != "-" else ""
         try:
             ok, msg = await asyncio.get_running_loop().run_in_executor(
@@ -2620,7 +2620,7 @@ class App:
 
     def ended_by_early_reboot(self):
         """True if the previous run was on an earlier boot and only lived a few seconds: a fresh SD card's first
-        start is followed by the Pi's own first-boot restart (it resizes the card), which isn't a MeshTerm crash."""
+        start is followed by the Pi's own first-boot restart (it resizes the card), which isn't a MeshHop crash."""
         try:
             parts = open(self.RUN_MARK).read().split()
             started, bid = float(parts[1]), (parts[2] if len(parts) > 2 else "")
@@ -2631,7 +2631,7 @@ class App:
 
     def crash_watch(self):
         """If the last run didn't end cleanly (crash, freeze, power loss), send a report automatically.
-        A marker file exists while MeshTerm runs; a clean exit or a normal stop/reboot removes it."""
+        A marker file exists while MeshHop runs; a clean exit or a normal stop/reboot removes it."""
         dirty = os.path.exists(self.RUN_MARK)
         if dirty and self.ended_by_early_reboot():
             log("the last run was cut short by a reboot within seconds of starting (the Pi's first-boot setup?) - "
@@ -2711,7 +2711,7 @@ class App:
         try:
             import bugreport
         except ImportError:
-            return False, "Problem reports need MeshTerm 1.4.2 or newer"
+            return False, "Problem reports need MeshHop 1.4.2 or newer"
         self.report = {"state": "sending", "msg": "Collecting logs and sending..."}
         if reason == "manual":
             self.set_status("Sending problem report...")
@@ -2767,7 +2767,7 @@ class App:
             return
         title = f"{who}" if conv.kind == "dm" else f"{who} in {conv.label}"
         body = text if ns["text"] else ("New direct message" if conv.kind == "dm" else "New message")
-        job = {"topic": ns["topic"], "title": f"{title} - {self.node_name or 'MeshTerm'}"[:120],
+        job = {"topic": ns["topic"], "title": f"{title} - {self.node_name or 'MeshHop'}"[:120],
                "message": body[:500] or "-", "tags": ["speech_balloon" if conv.kind == "dm" else "satellite"]}
         try:
             if (CFG.get("web_enabled", "no") or "no").lower() == "yes":
@@ -3002,7 +3002,7 @@ class App:
         if new["path_hash"] != cur["path_hash"]:
             if await run("path hash", mc.commands.set_path_hash_mode(int(new["path_hash"]) - 1)):
                 self.radio_cfg["path_hash"] = int(new["path_hash"])
-        # remember the settings MeshTerm re-applies on every connect, so they don't snap back
+        # remember the settings MeshHop re-applies on every connect, so they don't snap back
         usa = RADIO_PRESETS["usa"]
         same_usa = all(abs(float(a) - float(b)) < 0.0005 for a, b in zip(radio, usa))
         try:
@@ -5416,7 +5416,7 @@ class App:
         scr.erase()
         h, w = scr.getmaxyx()
         if h < 12 or w < 60:
-            self.put(0, 0, "Window too small for MeshTerm (need 60x12)")
+            self.put(0, 0, "Window too small for MeshHop (need 60x12)")
             scr.refresh()
             return
         BAR = curses.color_pair(1) | curses.A_BOLD
@@ -5425,7 +5425,7 @@ class App:
         # ---- title bar
         self.put(0, 0, " " * w, BAR)
         link = "RADIO LINKED" if self.connected else "NO RADIO"
-        left = f"  MeshTerm   {self.node_name}   [{link}]"
+        left = f"  MeshHop   {self.node_name}   [{link}]"
         right = time.strftime("%a %b %d  ") + hm() + "  "
         self.put(0, 0, left[: max(0, w - len(right) - 1)], BAR)
         self.put(0, w - len(right), right, BAR)
@@ -6113,7 +6113,7 @@ class App:
         if self.modal == "power":
             lines = ["  POWER  ", "", " S  Shut down", " R  Reboot", " X  Exit to login shell", "", " Esc  Cancel "]
         else:
-            lines = [" MESHTERM HELP ", "",
+            lines = [" MeshHop HELP ", "",
                      " Enter      send message",
                      " Tab/Down   next conversation",
                      " S-Tab/Up   previous conversation",

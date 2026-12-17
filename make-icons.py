@@ -1,4 +1,4 @@
-"""Draw the MeshTerm app icon and the GitHub banner.
+"""Draw the MeshHop app icon and the GitHub banner.
 
 The icon is a dark rounded square holding a terminal window: three window dots,
 a "$ meshterm" prompt, a big green M and blue T, and signal arcs over the T.

@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""MeshTerm Lite: a small, fast Windows 3.1 style screen for slow, low-memory Pis (Pi Zero and similar).
+"""MeshHop Lite: a small, fast Windows 3.1 style screen for slow, low-memory Pis (Pi Zero and similar).
 
 Same radio core as the dashboard (messaging, contacts, updates), but a fixed 640x400 picture that is
 stretched to the monitor, one bitmap font, no tiles, blur or animation, and it only redraws when
@@ -119,7 +119,7 @@ class Lite:
             self.win = pygame.display.set_mode((W, H), flags)
         except pygame.error:
             self.win = pygame.display.set_mode((W, H))
-        pygame.display.set_caption("MeshTerm Lite")
+        pygame.display.set_caption("MeshHop Lite")
         pygame.key.set_repeat()           # no pygame auto-repeat: on a slow Pi it multiplies letters
         pygame.key.start_text_input()
         self.scr = pygame.Surface((W, H)).convert()
@@ -283,7 +283,7 @@ class Lite:
         self.pump("start")
         s.fill(GREY)
         pygame.draw.rect(s, NAVY, (0, 0, W, 26))
-        self.t(10, 4, "MeshTerm Lite - " + TABS[self.tab], HI)
+        self.t(10, 4, "MeshHop Lite - " + TABS[self.tab], HI)
         self.t(W - 10 - 22 * self.cw, 4, time.strftime("%a %b %d  %I:%M %p"), HI)
         # pills, like the dashboard's top bar
         d = e.dev_info or {}
@@ -357,8 +357,8 @@ class Lite:
         self.bev(r)
         pygame.draw.rect(self.scr, NAVY, (r.x + 3, r.y + 3, r.w - 6, 22))
         self.t(r.x + 10, r.y + 5, "Report a problem" if rep else "Request a feature", HI)
-        self.t(r.x + 20, r.y + 40, "Sends MeshTerm's logs and system details to the developer (no messages, contacts or passwords)." if rep
-               else "Something you'd like MeshTerm to do? It goes straight to the developer.", BLACK, r.w - 40)
+        self.t(r.x + 20, r.y + 40, "Sends MeshHop's logs and system details to the developer (no messages, contacts or passwords)." if rep
+               else "Something you'd like MeshHop to do? It goes straight to the developer.", BLACK, r.w - 40)
         self.t(r.x + 20, r.y + 70, "What happened? (optional)" if rep else "Your idea", BLACK)
         inp = pygame.Rect(r.x + 20, r.y + 94, r.w - 40, 190)
         self.bev(inp, True, FIELD)

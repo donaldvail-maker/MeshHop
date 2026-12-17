@@ -1,4 +1,4 @@
-"""MeshTerm remote access: read and send messages, see nodes and change settings from a browser
+"""MeshHop remote access: read and send messages, see nodes and change settings from a browser
 on the same network. Off until it's switched on (dashboard: System > Remote access, or /remote on).
 
 Plain asyncio HTTP server - no extra packages. Password-protected; sessions are cookies.
@@ -243,7 +243,7 @@ class WebUI:
         if method == "GET" and path == "/simple":
             return await self.send(writer, 200, PAGE, "text/html")
         if method == "GET" and path == "/manifest.json":
-            return await self.send(writer, 200, {"name": "MeshTerm", "short_name": "MeshTerm", "display": "standalone",
+            return await self.send(writer, 200, {"name": "MeshHop", "short_name": "MeshHop", "display": "standalone",
                                                  "background_color": "#111316", "theme_color": "#111316",
                                                  "start_url": "/", "icons": [
                                                      {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
@@ -363,7 +363,7 @@ class WebUI:
                         return await self.send(writer, 400, {"error": "Turn notifications on first"})
                     if ns["offline"]:
                         return await self.send(writer, 400, {"error": "The Pi is in offline mode"})
-                    self.app.notify_msg(self.core.Conv("dm:test", "MeshTerm", "dm"), "MeshTerm",
+                    self.app.notify_msg(self.core.Conv("dm:test", "MeshHop", "dm"), "MeshHop",
                                         "Test notification - it works!", test=True)
                     return await self.send(writer, 200, dict(ns, msg="Test sent"))
                 ns = self.app.notify_configure(mode=data.get("mode"), text=data.get("text"),
@@ -586,7 +586,7 @@ class WebUI:
         if os.path.exists(p):
             return
         url = self.core.CFG.get("map_tiles", "https://tile.openstreetmap.org/{z}/{x}/{y}.png").format(z=z, x=x, y=y)
-        req = urllib.request.Request(url, headers={"User-Agent": "MeshTerm/1.0 (personal MeshCore terminal; Raspberry Pi)"})
+        req = urllib.request.Request(url, headers={"User-Agent": "MeshHop/1.0 (personal MeshCore terminal; Raspberry Pi)"})
         with urllib.request.urlopen(req, timeout=8) as r:
             data = r.read()
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -976,7 +976,7 @@ PAGE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#120d2e">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" type="image/png" href="/favicon.png">
-<title>MeshTerm</title>
+<title>MeshHop</title>
 <style>
 html{color-scheme:dark}*{scrollbar-width:thin;scrollbar-color:#333 transparent}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#333;border-radius:10px}::-webkit-scrollbar-button{display:none}
 
@@ -1018,12 +1018,12 @@ input:focus,select:focus{outline:none;border-color:var(--cyan)}
 .hidden{display:none!important}
 @media(max-width:560px){.grid{grid-template-columns:1fr}}
 </style></head><body>
-<div id="login" class="hidden"><form onsubmit="return login(event)"><h2>MESHTERM</h2>
+<div id="login" class="hidden"><form onsubmit="return login(event)"><h2>MeshHop</h2>
 <p class="note">Enter the remote access password set on the Pi.</p>
 <input type="password" id="pw" autocomplete="current-password" placeholder="Password" autofocus>
 <p id="lerr" class="err"></p><button class="btn g" style="width:100%">Log in</button></form></div>
 <div id="app">
-<header><b>MESHTERM</b><span id="node"></span><span id="conn" class="pill bad">offline</span></header>
+<header><b>MeshHop</b><span id="node"></span><span id="conn" class="pill bad">offline</span></header>
 <nav><button data-t="chats" class="on">Chats</button><button data-t="nodes">Nodes</button>
 <button data-t="maps">Map</button><button data-t="settings">Settings</button></nav>
 <main>
@@ -1063,7 +1063,7 @@ const USA=[910.525,62.5,7,5],BWS=[7.8,10.4,15.6,20.8,31.25,41.7,62.5,125,250,500
 function esc(t){return String(t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 function ago(ts){const s=Math.max(0,Date.now()/1000-ts);if(!ts)return"";if(s<60)return"now";if(s<3600)return Math.floor(s/60)+"m";
 if(s<86400)return Math.floor(s/3600)+"h";return Math.floor(s/86400)+"d"}
-async function api(path,body){const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-MeshTerm":"1"},body:JSON.stringify(body)};
+async function api(path,body){const o=body===undefined?{}:{method:"POST",headers:{"Content-Type":"application/json","X-MeshHop":"1"},body:JSON.stringify(body)};
 const r=await fetch(path,o);if(r.status==401&&path!="/api/login"){$("#login").classList.remove("hidden");throw"login"}
 const j=await r.json().catch(()=>({}));if(!r.ok)throw(j.error||j.msg||("Error "+r.status));return j}
 async function login(e){e.preventDefault();$("#lerr").textContent="";try{await api("/api/login",{password:$("#pw").value});
@@ -1128,7 +1128,7 @@ $("#smsg").innerHTML='<span class="good">'+esc(r.msg||"Saved")+'</span>'}catch(x
 function useHere(){if(!navigator.geolocation){alert("This browser can't share its location.");return}
 navigator.geolocation.getCurrentPosition(p=>{$("#s_lat").value=p.coords.latitude.toFixed(6);$("#s_lon").value=p.coords.longitude.toFixed(6);
 $("#smsg").textContent="Location filled in - press Save to radio."},e=>alert("Location not available: "+e.message+" (browsers only allow this on https or localhost)"))}
-async function report(){const n=prompt("What happened? (optional) - this sends MeshTerm's logs to the developer.");if(n===null)return;
+async function report(){const n=prompt("What happened? (optional) - this sends MeshHop's logs to the developer.");if(n===null)return;
 $("#smsg").textContent="Collecting logs and sending…";try{const r=await api("/api/report",{note:n});$("#smsg").innerHTML='<span class="good">'+esc(r.msg)+'</span>'}
 catch(x){$("#smsg").innerHTML='<span class="err">'+esc(x)+'</span>'}}
 async function advert(z){try{await api("/api/advert",z?{zero:1}:{});$("#smsg").innerHTML='<span class="good">'+(z?"Zero-hop advert":"Advert")+' sent</span>'}catch(x){alert(x)}}
@@ -1141,7 +1141,7 @@ SCREEN_PAGE = r"""<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" type="image/png" href="/favicon.png">
-<title>MeshTerm</title>
+<title>MeshHop</title>
 <style>
 html{color-scheme:dark}*{scrollbar-width:thin;scrollbar-color:#333 transparent}::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-track{background:transparent}::-webkit-scrollbar-thumb{background:#333;border-radius:10px}::-webkit-scrollbar-button{display:none}
 
@@ -1162,7 +1162,7 @@ padding:4px 10px;text-decoration:none;cursor:pointer;font:inherit}
 border:1px solid #4fe3f0;color:#4fe3f0;border-radius:18px;padding:6px 14px;text-decoration:none;font:600 15px system-ui,sans-serif}
 </style></head><body>
 <a id="back" href="/#status">&#8249; Back to app</a>
-<div id="login" class="hidden"><form onsubmit="return login(event)"><h2>MESHTERM</h2>
+<div id="login" class="hidden"><form onsubmit="return login(event)"><h2>MeshHop</h2>
 <p>Enter the remote access password set on the Pi.</p>
 <input type="password" id="pw" autocomplete="current-password" placeholder="Password">
 <p id="lerr" class="err"></p><button>Log in</button></form></div>
@@ -1200,7 +1200,7 @@ if(Math.abs(over)>2&&(over>0||shiftY>0)){shiftY=Math.max(0,shiftY+over);img.styl
 function unfit(){shiftY=0;img.style.transform="";window.scrollTo(0,0);place()}
 if(window.visualViewport){visualViewport.addEventListener("resize",()=>{place();fit()});visualViewport.addEventListener("scroll",fit)}
 window.addEventListener("resize",place);img.addEventListener("load",place);
-async function post(p,b){return fetch(p,{method:"POST",headers:{"Content-Type":"application/json","X-MeshTerm":"1"},body:JSON.stringify(b)})}
+async function post(p,b){return fetch(p,{method:"POST",headers:{"Content-Type":"application/json","X-MeshHop":"1"},body:JSON.stringify(b)})}
 async function start(){const r=await fetch("/api/screen");if(r.status==401){document.getElementById("login").classList.remove("hidden");
 document.getElementById("pw").focus();return}const j=await r.json();W=j.w||W;H=j.h||H;
 if(!running){running=true;loop()}img.focus()}
@@ -1256,10 +1256,10 @@ APP_PAGE = r"""<!DOCTYPE html>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="MeshTerm"><meta name="theme-color" content="#0e0a24">
+<meta name="apple-mobile-web-app-title" content="MeshHop"><meta name="theme-color" content="#0e0a24">
 <link rel="manifest" href="/manifest.json">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png"><link rel="icon" type="image/png" href="/favicon.png">
-<title>MeshTerm</title>
+<title>MeshHop</title>
 <style>
 :root{--bg:#0e0a24;--bg2:#140f33;--panel:#1a1440;--panel2:#221a52;--line:#30276a;--text:#ece9ff;--dim:#a79fd6;--faint:#6f679f;
 --cyan:#4fe3f0;--mag:#ff4fd8;--green:#46f0a0;--amber:#ffc04d;--red:#ff5a7a;--purple:#a98bff;--blue:#6aa5ff;
@@ -1638,7 +1638,7 @@ body.pk #list{display:none!important}body.pk #detail{display:flex}
 @media (min-width:760px) and (max-height:760px){#nchips,#nsort{flex-wrap:nowrap;overflow-x:auto;row-gap:0}.tools{padding:6px 12px;gap:6px}}
 </style></head><body>
 <div id="nightov"></div>
-<div id="login" class="hidden"><form id="lf"><h2>MESHTERM</h2><p>Enter the remote access password set on the Pi.</p>
+<div id="login" class="hidden"><form id="lf"><h2>MeshHop</h2><p>Enter the remote access password set on the Pi.</p>
 <input type="password" id="pw" autocomplete="current-password" placeholder="Password"><p id="lerr" class="err"></p><button>Log in</button></form></div>
 <div id="app" class="hidden">
  <nav id="nav"></nav>
@@ -1695,7 +1695,7 @@ const initials=n=>{const w=String(n||"?").replace(/^[@#]/,"").replace(/[^\p{L}\p
 const S={tab:"home",open:null,node:null,state:null,nodes:[],me:null,msgs:{},sig:"",nq:"",nf:"all",ns:"heard",info:null,offset:0};
 let wide=matchMedia("(min-width:760px)").matches;
 
-async function api(p,body){const o=body?{method:"POST",headers:{"Content-Type":"application/json","X-MeshTerm":"1"},body:JSON.stringify(body)}:{cache:"no-store"};
+async function api(p,body){const o=body?{method:"POST",headers:{"Content-Type":"application/json","X-MeshHop":"1"},body:JSON.stringify(body)}:{cache:"no-store"};
  const r=await fetch(p,o);if(r.status==401){showLogin();throw new Error("login")}const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||("HTTP "+r.status));return j}
 function toast(t){const e=$("#toast");e.textContent=t;e.classList.remove("hidden");clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.add("hidden"),2600)}
 function now(){return Date.now()/1000+S.offset}
@@ -1754,7 +1754,7 @@ function chatList(L){const st=S.state;if(!st){L.innerHTML=`<div class="head"><h1
   <div class="prev">${l?esc((l.dir=="out"?"You: ":c.kind=="ch"&&l.who?l.who+": ":"")+l.text):"<i>No messages yet</i>"}</div></div>
   ${c.unread?`<div class="side"><span class="badge" style="${c.muted?"background:var(--faint)":""}">${c.unread}</span></div>`:""}</div>`}).join(""):"";
  const ch=st.convs.filter(c=>c.kind=="ch"),dm=st.convs.filter(c=>c.kind=="dm"&&(c.fav||c.last||S.open==c.key)).sort((a,b)=>(b.fav-a.fav));
- L.innerHTML=`<div class="head"><div class="t"><h1>${esc(st.node||"MeshTerm")}</h1><div class="sub">${st.connected?"<span style='color:var(--green)'>●</span> connected":"<span style='color:var(--red)'>radio not connected</span>"}${st.status&&!/^connected$/i.test(st.status)&&!(st.connected&&/^connected\b/i.test(st.status))?" · "+esc(st.status):""}</div></div></div>
+ L.innerHTML=`<div class="head"><div class="t"><h1>${esc(st.node||"MeshHop")}</h1><div class="sub">${st.connected?"<span style='color:var(--green)'>●</span> connected":"<span style='color:var(--red)'>radio not connected</span>"}${st.status&&!/^connected$/i.test(st.status)&&!(st.connected&&/^connected\b/i.test(st.status))?" · "+esc(st.status):""}</div></div></div>
  <div class="tools" style="padding:8px 12px 4px;display:flex;flex-direction:row;gap:8px;align-items:center"><div class="search" style="flex:1">${svg("search")}<input id="cq" type="search" placeholder="Search chats" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" value="${esc(S.cqv||"")}"></div><button class="btn" id="cnew" style="white-space:nowrap">+ New</button></div>
  <div class="scroll">${sec("CHANNELS",ch)}${sec("DIRECT",dm)}${!st.convs.length?'<div class="empty">No chats yet</div>':""}</div>`;
  L.querySelectorAll(".row").forEach(r=>r.onclick=()=>openChat(r.dataset.k));
@@ -1807,7 +1807,7 @@ function chatView(D){const c=conv()||{label:S.open,kind:S.open.startsWith("ch")?
  $("#mute").onclick=()=>openSounds(S.open,c.label);
  document.querySelectorAll(".arc").forEach(x=>x.onclick=async()=>{try{const on=!x.classList.contains("on");const j=await api("/api/autorc",{key:S.open,on});toast(j.msg);
   document.querySelectorAll(".arc").forEach(y=>y.classList.toggle("on",j.on));await refresh()}catch(e){toast(e.message)}});
- if(dmk){$("#cqr").onclick=async()=>{try{const n=await api("/api/node?key="+dmk);showQR(n.name,n.qr,n.qrm,"Scan with the MeshCore app: ⋮ menu › Add Contact › Scan QR Code. Another MeshTerm can use /add with the link.")}catch(e){toast(e.message)}};$("#cinfo").onclick=()=>{S.node=dmk;go("nodes");openNode(dmk)};$("#cname").onclick=()=>rename(dmk,c.label.replace(/^@/,""))}
+ if(dmk){$("#cqr").onclick=async()=>{try{const n=await api("/api/node?key="+dmk);showQR(n.name,n.qr,n.qrm,"Scan with the MeshCore app: ⋮ menu › Add Contact › Scan QR Code. Another MeshHop can use /add with the link.")}catch(e){toast(e.message)}};$("#cinfo").onclick=()=>{S.node=dmk;go("nodes");openNode(dmk)};$("#cname").onclick=()=>rename(dmk,c.label.replace(/^@/,""))}
  const t=$("#txt"),b=$("#sendb"),max=S.state?.max_len||140;
  const upd=()=>{const n=new TextEncoder().encode(t.value.trim()).length,parts=n>max?Math.ceil(n/(max-7)):1;
   $("#cnt").textContent=n>max*4?n+"/"+max*4+" · too long":n>max?n+"/"+max+" · sends as "+parts+" messages":n>max*0.7?n+"/"+max:"";
@@ -1876,7 +1876,7 @@ async function nodeView(D){D.innerHTML=`<div class="head">${backBtn}<h1>Node</h1
  <div id="tlog" class="tlog"></div></div></div>`;
  if($("#rdopen"))$("#rdopen").onclick=()=>showRdash(n.key);
  toolInit(n);
- $("#nfav").onclick=()=>toggleFav(n.key);$("#nqr").onclick=()=>showQR(n.name,n.qr,n.qrm,"Scan with the MeshCore app: ⋮ menu › Add Contact › Scan QR Code. Another MeshTerm can use /add with the link.");$("#nren").onclick=()=>rename(n.key,n.nick||n.name);
+ $("#nfav").onclick=()=>toggleFav(n.key);$("#nqr").onclick=()=>showQR(n.name,n.qr,n.qrm,"Scan with the MeshCore app: ⋮ menu › Add Contact › Scan QR Code. Another MeshHop can use /add with the link.");$("#nren").onclick=()=>rename(n.key,n.nick||n.name);
  if($("#nmsg"))$("#nmsg").onclick=async()=>{try{const j=await api("/api/dm",{key:n.key});await refresh();openChat(j.key)}catch(e){toast(e.message)}};
  $("#nroute").onclick=async()=>{try{const j=await api("/api/noderoute",{key:n.key});toast(j.msg)}catch(e){toast(e.message)}};
  if($("#nmap"))$("#nmap").onclick=()=>{S.focus=n;go("map")}}
@@ -1960,7 +1960,7 @@ async function showSettings(){let el=$("#setmodal");if(!el){el=document.createEl
  $("#xsave").onclick=async()=>{const g=id=>$("#"+id).value;const b=$("#xsave");b.disabled=true;b.textContent="Saving…";
   try{const j=await api("/api/settings",{name:g("x_name"),freq:g("x_freq"),bw:g("x_bw"),sf:g("x_sf"),cr:g("x_cr"),tx_power:g("x_tx"),lat:g("x_lat")||0,lon:g("x_lon")||0,share_loc:g("x_loc")=="1",manual_add:g("x_add")=="1",multi_acks:g("x_ack")=="1",path_hash:g("x_ph"),scope:g("x_scope")});toast(j.msg);close()}
   catch(e){toast(e.message)}b.disabled=false;b.textContent="Save to radio"}}
-async function sendNote(kind){const t=kind=="report"?"Describe the problem (optional) - a log of the last hour is sent with it":"What would you like MeshTerm to do?";
+async function sendNote(kind){const t=kind=="report"?"Describe the problem (optional) - a log of the last hour is sent with it":"What would you like MeshHop to do?";
  const v=prompt(t,"");if(v===null)return;try{const j=await api(kind=="report"?"/api/report":"/api/request",{note:v});toast(j.msg||"Sent")}catch(e){toast(e.message)}}
 let RD=null;
 async function showRdash(key){let el=$("#rmodal");if(!el){el=document.createElement("div");el.id="rmodal";document.body.appendChild(el)}
@@ -2111,7 +2111,7 @@ async function statusView(D){if(!$("#stbox"))D.innerHTML=`<div class="head"><div
  let i;try{i=await api("/api/info")}catch(e){return}if(!isSt())return;S.info=i;const st=i.stats||{},p=i.pi||{},rd=i.radio||{};
  const nf=st.noise_floor;const verdict=nf==null?"":nf>-90?["Heavy noise - range reduced","var(--red)"]:nf>-100?["Noisy - some interference","var(--amber)"]:nf<=-110?["Excellent - very quiet","var(--green)"]:["Good - normal background","var(--green)"];
  const up=s=>{s=Math.floor(s||0);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return(d?d+"d ":"")+(h?h+"h ":"")+m+"m"};
- $("#stsub").textContent="MeshTerm "+(i.version||"")+(i.offline?" · offline mode":"");
+ $("#stsub").textContent="MeshHop "+(i.version||"")+(i.offline?" · offline mode":"");
  $("#stbox").innerHTML=`<div class="cards">
  <div class="card"><h2>RADIO</h2><div class="big">${esc(i.node||"-")}</div><div style="color:${i.connected?"var(--green)":"var(--red)"}">${i.connected?"● connected":"● not connected"}</div>
  <div class="kv" style="margin-top:8px">${i.batt&&i.has_battery!==false?`<div>Battery</div><div>${esc(i.batt)}</div>`:""}
@@ -2240,7 +2240,7 @@ function sunTimes(lat,lon,d){const r=Math.PI/180,J=Date.UTC(d.getFullYear(),d.ge
  cw=(Math.sin(-.833*r)-Math.sin(lat*r)*sd)/(Math.cos(lat*r)*cd);if(cw<-1||cw>1)return null;const w=Math.acos(cw)/r/360,t=j=>new Date((j-2440587.5)*864e5);return[t(Jt-w),t(Jt+w)]}
 const dur=s=>{s=Math.floor(s||0);const d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);return d?d+"d "+h+"h":h?h+"h "+m+"m":m+"m"};
 function homeView(D){D.innerHTML=`<div class="scroll" style="display:flex;flex-direction:column"><div class="pills" id="hpills"></div><div id="home">
- <div class="tile" style="grid-area:clock;--ac:var(--cyan);cursor:default"><div class="hid"><b>${esc(S.state?.node||"MeshTerm")}</b><span id="hsub"></span></div><div id="h-clock"></div></div>
+ <div class="tile" style="grid-area:clock;--ac:var(--cyan);cursor:default"><div class="hid"><b>${esc(S.state?.node||"MeshHop")}</b><span id="hsub"></span></div><div id="h-clock"></div></div>
  <div class="tile" style="grid-area:batt;--ac:var(--green)" id="h-batt" onclick="go('status')"></div>
  <div class="tile" style="grid-area:sig;--ac:var(--mag)" id="h-sig" onclick="go('status')"></div>
  <div class="tile" style="grid-area:msgs;--ac:var(--blue);cursor:default" id="h-msgs"></div>
@@ -2276,7 +2276,7 @@ function homePills(i){const el=$("#hpills");if(!el)return;const p=i.pi||{},rd=i.
  pl("Theme: "+th,"purple","theme",1)+pl("Layout: "+cap(layName()),"green","layout",1)+pl("Look: "+sk,"mag","skin",1);
  el.querySelectorAll(".pill").forEach(b=>b.onclick=async()=>{const a=b.dataset.a;if(a=="-")return;try{const j=await api("/api/settings2",{id:a});if(a!="offline")lsSet("mt_theme",null);if(j.msg)toast(j.msg);refresh().catch(()=>{});homeInfo()}catch(e){toast(e.message)}})}
 function homeFill(i){if(!$("#home"))return;homePills(i);const st=i.stats||{},p=i.pi||{},rd=i.radio||{};
- $("#hsub").innerHTML=(i.connected?"<span style='color:var(--green)'>●</span> connected":"<span style='color:var(--red)'>● radio not connected</span>")+" · MeshTerm "+esc(i.version||"")+(i.offline?" · offline mode":"");
+ $("#hsub").innerHTML=(i.connected?"<span style='color:var(--green)'>●</span> connected":"<span style='color:var(--red)'>● radio not connected</span>")+" · MeshHop "+esc(i.version||"")+(i.offline?" · offline mode":"");
  // battery or power
  const pth=p.throttled||0,pl=pth&1?2:pth&6?1:pth&0x10000?1:0,pst=pth&1?"UNDER-VOLTAGE":pth&6?"slowed":pth&0x10000?"OK (dipped earlier)":"OK",pv=p.v5!=null?p.v5:null,plv=pv!=null?Math.max(pl,pv<4.65?2:pv<4.8?1:0):pl,ppt=(pv!=null?pv.toFixed(2)+" V  ":"")+pst,ppc=["var(--green)","var(--amber)","var(--red)"][plv];
  const ov=i.power||["GOOD",0,""],ovc=["var(--green)","var(--amber)","var(--red)"][ov[1]],ovt=ov[0]+(ov[2]?" ("+ov[2]+")":"");
@@ -2324,7 +2324,7 @@ document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh().
 
 /* ---------- login / start ---------- */
 function showLogin(){$("#app").classList.add("hidden");$("#login").classList.remove("hidden");setTimeout(()=>$("#pw").focus(),50)}
-$("#lf").onsubmit=async e=>{e.preventDefault();const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json","X-MeshTerm":"1"},body:JSON.stringify({password:$("#pw").value})});
+$("#lf").onsubmit=async e=>{e.preventDefault();const r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json","X-MeshHop":"1"},body:JSON.stringify({password:$("#pw").value})});
  if(r.ok){$("#login").classList.add("hidden");start()}else{const j=await r.json().catch(()=>({}));$("#lerr").textContent=j.error||"Login failed"}};
 async function start(){try{await refresh()}catch(e){return}$("#app").classList.remove("hidden");$("#login").classList.add("hidden");
  const h=location.hash.slice(1);if(ALLT.includes(h))S.tab=h;if(wide&&S.tab=="chats"&&!S.open){const k=lastChat()||(S.state.convs[0]&&S.state.convs[0].key);if(k)S.open=k}

@@ -1,7 +1,7 @@
 #!/bin/sh
-# Starts the MeshTerm interface chosen with /ui (saved in /var/lib/meshterm/ui) or "ui =" in
+# Starts the MeshHop interface chosen with /ui (saved in /var/lib/meshterm/ui) or "ui =" in
 # /etc/meshterm.conf. If the graphical dashboard can't start, falls back to the text interface.
-# Right after a software update, if MeshTerm crashes straight away, the previous version is restored.
+# Right after a software update, if MeshHop crashes straight away, the previous version is restored.
 DATA=/var/lib/meshterm
 PY=/opt/meshterm/venv/bin/python3
 PENDING=$DATA/update-pending

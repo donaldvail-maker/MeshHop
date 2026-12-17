@@ -1,5 +1,5 @@
 #!/bin/bash
-# MeshTerm installer - turns a fresh Raspberry Pi OS Lite install into a
+# MeshHop installer - turns a fresh Raspberry Pi OS Lite install into a
 # boot-straight-to-MeshCore messaging terminal.
 #
 #   sudo ./install.sh                  normal install (keeps Wi-Fi/Ethernet + SSH for maintenance)
@@ -43,7 +43,7 @@ say() { echo -e "\n\033[1;36m==> $*\033[0m"; }
 
 # ------------------------------------------------------------- uninstall ---
 if [ $UNINSTALL = 1 ]; then
-  say "Removing MeshTerm boot setup"
+  say "Removing MeshHop boot setup"
   systemctl disable --now meshterm.service 2>/dev/null || true
   rm -f /etc/systemd/system/meshterm.service /etc/sudoers.d/meshterm /etc/udev/rules.d/99-meshradio.rules
   systemctl unmask getty@tty1.service || true
@@ -71,7 +71,7 @@ usermod -aG dialout,tty,video,input,render,systemd-journal,adm,audio $SVC_USER
 mkdir -p $APP_DIR $DATA_DIR
 chown -R $SVC_USER:$SVC_USER $DATA_DIR
 
-say "Installing MeshTerm + meshcore library"
+say "Installing MeshHop + meshcore library"
 install -m 755 "$SRC_DIR/meshterm.py" $APP_DIR/meshterm.py
 install -m 644 "$SRC_DIR/meshdash.py" $APP_DIR/meshdash.py
 install -m 644 "$SRC_DIR/meshlite.py" $APP_DIR/meshlite.py
@@ -114,10 +114,10 @@ EOF
 udevadm control --reload-rules && udevadm trigger --subsystem-match=tty || true
 
 # ------------------------------------------------------ service on tty1 ---
-say "Making MeshTerm the only thing on screen at boot (tty1)"
+say "Making MeshHop the only thing on screen at boot (tty1)"
 cat > /etc/systemd/system/meshterm.service <<EOF
 [Unit]
-Description=MeshTerm MeshCore messaging terminal
+Description=MeshHop MeshCore messaging terminal
 After=systemd-user-sessions.service systemd-udev-settle.service
 Conflicts=getty@tty1.service
 Before=getty.target
@@ -226,7 +226,7 @@ say "Done!"
 cat <<EOF
 Plug the Heltec V4 (MeshCore *Companion Radio USB* firmware) into the Pi and reboot:
     sudo reboot
-The Pi will boot straight into MeshTerm on the screen.
+The Pi will boot straight into MeshHop on the screen.
   - Settings:  /etc/meshterm.conf
   - Log:       $DATA_DIR/meshterm.log
   - Interface: $UI  (type /ui classic or /ui dashboard to switch; it remembers)

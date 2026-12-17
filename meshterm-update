@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""MeshTerm updater.
+"""MeshHop updater.
 
   meshterm-update check      is a newer version published? (prints one JSON line; no root needed)
   meshterm-update install    download, verify and install the latest version (root)
@@ -34,7 +34,7 @@ PREV_DIR = os.path.join(APP_DIR, "prev")
 DATA_DIR = "/var/lib/meshterm"
 PENDING = os.path.join(DATA_DIR, "update-pending")
 CONF = "/etc/meshterm.conf"
-UA = "MeshTerm-updater/1 (+offline MeshCore terminal)"
+UA = "MeshHop-updater/1 (+offline MeshCore terminal)"
 USB_MNT = "/run/meshterm-usb"
 
 
@@ -208,7 +208,7 @@ LAUNCHER_REQ = "/var/lib/sdrterm/apps/meshterm/restart"
 
 
 def restart_app():
-    # Started by the SDRTerm launcher? Then ask it to restart MeshTerm (starting the systemd service too would fight
+    # Started by the SDRTerm launcher? Then ask it to restart MeshHop (starting the systemd service too would fight
     # the launcher's copy for the screen).
     try:
         if os.path.isdir(os.path.dirname(LAUNCHER_REQ)) and subprocess.run(
@@ -791,7 +791,7 @@ def flash(port, path):
         # a bootloader written to the wrong board can leave it dead: refuse if the radio says it is something else
         want = next((t for t in ("RAK4631", "RAK3401", "XIAO") if t in nm.replace("_", "")), None)
         if not want:
-            raise Fail("this bootloader isn't one MeshTerm knows how to check, so nothing was written")
+            raise Fail("this bootloader isn't one MeshHop knows how to check, so nothing was written")
         up = prod.upper().replace("_", "").replace(" ", "")
         if want not in up and any(t in up for t in ("RAK", "XIAO", "HELTEC", "T1000", "WIO", "TECHO", "WISMESH")):
             raise Fail(f"this bootloader is for the {want}, but that radio is a '{prod}'. Nothing was written")
