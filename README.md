@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/banner.png" alt="MeshTerm" width="100%"></p>
+
 # MeshTerm: a desktop-monitor MeshCore terminal for Raspberry Pi + ESP32 or NRF Node via USB
 
 The Pi boots straight into a full-screen MeshCore chat app on a standard HDMI monitor. The boot skips any services the app doesn't need. The Node does the radio work, and the Pi gives you the monitor and keyboard.
