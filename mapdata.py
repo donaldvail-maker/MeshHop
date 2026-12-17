@@ -1,10 +1,10 @@
 #!/usr/bin/python3
-"""Offline vector maps for MeshTerm.
+"""Offline vector maps for MeshHop.
 
 Map data is the Protomaps daily build of OpenStreetMap (ODbL), a single PMTiles archive that
 Protomaps publishes for exactly this kind of use: you download only the part you need with HTTP
 range requests. A region is stored on the SD card as a small SQLite file (*.mtmap) and drawn
-locally by MeshTerm, so the map works with no internet.
+locally by MeshHop, so the map works with no internet.
 
     python3 mapdata.py download --name California --bbox -124.5,32.5,-114.1,42.0 --maxzoom 15 --out x.mtmap
     python3 mapdata.py info x.mtmap
@@ -22,7 +22,7 @@ import urllib.request
 import zlib
 from bisect import bisect_right
 
-UA = "MeshTerm offline maps (Raspberry Pi MeshCore terminal)"
+UA = "MeshHop offline maps (Raspberry Pi MeshCore terminal)"
 BUILD_URL = "https://build.protomaps.com/{date}.pmtiles"
 ATTRIBUTION = "© OpenStreetMap contributors · Protomaps"
 

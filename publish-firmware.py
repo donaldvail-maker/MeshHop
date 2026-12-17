@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish your own radio firmware builds so every MeshTerm Pi can flash them (Flasher tab > My custom firmware).
+"""Publish your own radio firmware builds so every MeshHop Pi can flash them (Flasher tab > My custom firmware).
 
   ./publish-firmware.py --name "ACK reliability" --version v9 --notes "flood only" \\
         "RAK 3401 1W BLE=/path/firmware.zip" "RAK 4631=/path/other.zip"

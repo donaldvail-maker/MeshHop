@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""Publish a MeshTerm update (run on the build Pi, in the meshterm folder).
+"""Publish a MeshHop update (run on the build Pi, in the meshterm folder).
 
     ./publish-update.py                      (release notes come from CHANGELOG.json)
     ./publish-update.py --notes "Summary" --detail "Change 1" --detail "Change 2"
@@ -79,7 +79,7 @@ def main():
     changes.sort(key=lambda c: tuple(int(x) for x in re.findall(r"\d+", c["version"])), reverse=True)
     with open(cpath, "w") as f:
         json.dump(changes, f, indent=1, ensure_ascii=False)
-    # older MeshTerms only show this one text: a summary of the latest few versions
+    # older MeshHops only show this one text: a summary of the latest few versions
     def _txt(n):
         return " ".join(str(x) for x in n) if isinstance(n, list) else str(n)
     notes = "   ".join(f"{c['version']}: {_txt(c['notes'])}" for c in changes[:6])

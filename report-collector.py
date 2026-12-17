@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs on testpi: listens for MeshTerm problem reports on the ntfy topic, saves each one to
+"""Runs on testpi: listens for MeshHop problem reports on the ntfy topic, saves each one to
 ~/meshterm-reports and copies it to Google Drive (gdrive:MeshTerm/reports).
 
 ntfy.sh keeps messages 12 h and attachments 3 h, so this catches up after short outages.
@@ -64,7 +64,7 @@ def handle(ev):
         f.write(f"{ev.get('title', '')}\n{ev.get('message', '')}\nreceived {time.ctime(ev.get('time', 0))}\n")
     folder = "requests" if "feature request" in (ev.get("title") or "").lower() else "reports"
     request = folder == "requests"                       # phone alert first, before the slower Drive copy
-    who = (ev.get("title") or "").split(" from ", 1)[-1] if " from " in (ev.get("title") or "") else "a MeshTerm"
+    who = (ev.get("title") or "").split(" from ", 1)[-1] if " from " in (ev.get("title") or "") else "a MeshHop"
     text = ev.get("message", "") if request else (ev.get("message", "") or "") + "\n(full report saved on testpi)"
     alert(("New feature request from " if request else "Problem report from ") + who, text, request)
     r = subprocess.run(["rclone", "copy", path, f"gdrive:MeshTerm/{folder}", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],

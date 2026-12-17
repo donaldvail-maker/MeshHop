@@ -1,4 +1,4 @@
-"""MeshTerm problem reports: gather logs and system details and send them to the developer.
+"""MeshHop problem reports: gather logs and system details and send them to the developer.
 
 Reports go to a private ntfy.sh topic (push notification with the report attached).
 Nothing private is included: no message history, no passwords, no keys.
@@ -77,7 +77,7 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
 
     host = socket.gethostname()
     version = _read(os.path.join(APP_DIR, "VERSION")).strip()
-    head = [f"MeshTerm problem report - {reason}",
+    head = [f"MeshHop problem report - {reason}",
             f"Time:      {now:%Y-%m-%d %H:%M:%S %Z}",
             f"Host:      {host}",
             f"Version:   {version}",
@@ -88,7 +88,7 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
             f"Power:     {_run(['vcgencmd', 'get_throttled'])}  (0x0 = OK; 0x50005 etc = under-voltage)",
             f"Note:      {note or '(none)'}"]
     add("Summary", "\n".join(head))
-    add("MeshTerm log (last 1200 lines)", _tail(os.path.join(data_dir, "meshterm.log"), 1200))
+    add("MeshHop log (last 1200 lines)", _tail(os.path.join(data_dir, "meshterm.log"), 1200))
     add("Service log, this boot", _run(["journalctl", "-b", "0", "-u", "meshterm", "-n", "250", "--no-pager"]))
     add("Previous boot, last 200 lines (what happened before the last restart)",
         _run(["journalctl", "-b", "-1", "-n", "200", "--no-pager"]))
@@ -113,7 +113,7 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
         "a2=$(grep -E '^(read_bytes|write_bytes)' /proc/$p/io 2>/dev/null | tr '\\n' ' '); "
         "m2=$(grep pgmajfault /proc/vmstat); "
         "echo \"drive $dev reads+writes before: $r1  after: $r2\"; "
-        "echo \"MeshTerm io before: $a1\"; echo \"MeshTerm io after:  $a2\"; echo \"$m1 -> $m2\"; echo; "
+        "echo \"MeshHop io before: $a1\"; echo \"MeshHop io after:  $a2\"; echo \"$m1 -> $m2\"; echo; "
         "echo '--- files changed in the last 3 minutes'; find /var/lib/meshterm /tmp /var/log -xdev -type f -mmin -3 2>/dev/null | head -20"],
         timeout=20))
     add("Temperature / clocks", _run(["sh", "-c", "vcgencmd measure_temp; vcgencmd measure_volts; "
@@ -124,7 +124,7 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
         SECRET.sub(r"\1 (removed)", _read(os.path.join(data_dir, "settings.conf"))))
     add("Updates", _run(["sh", "-c", f"ls -la {APP_DIR}; cat {APP_DIR}/prev/VERSION 2>/dev/null"]))
     add("Map renderer log", _tail(os.path.join(data_dir, "maprender.log"), 60))
-    add("MeshTerm memory detail", _run(["sh", "-c",
+    add("MeshHop memory detail", _run(["sh", "-c",
         "p=$(pgrep -f 'meshdash.py|meshterm.py' | head -1); [ -n \"$p\" ] || exit 0; "
         "grep -E '^(Rss|Pss_Anon|Pss_File)' /proc/$p/smaps_rollup; echo; "
         "awk '/^[0-9a-f]+-/{m=$0} /^Rss:/{if($2>8000) print $2\" kB  \"m}' /proc/$p/smaps | sort -rn | head -10; "
@@ -172,12 +172,12 @@ def send(data_dir, note="", reason="manual", node="", url=None, conf_path="/etc/
     if not url:
         return False, "No report address is set up - the report was saved on the Pi", path
     who = node or socket.gethostname()
-    title = f"MeshTerm {'crash' if reason != 'manual' else 'report'} from {who}"
-    msg = note or {"manual": "Problem report", "crash": "MeshTerm restarted after a crash or freeze"}.get(reason, reason)
+    title = f"MeshHop {'crash' if reason != 'manual' else 'report'} from {who}"
+    msg = note or {"manual": "Problem report", "crash": "MeshHop restarted after a crash or freeze"}.get(reason, reason)
     req = urllib.request.Request(url, data=text.encode(), method="PUT", headers={
         "Filename": os.path.basename(path), "Title": _hdr(title), "Message": _hdr(msg),
         "Tags": "warning" if reason != "manual" else "memo", "Priority": "default",
-        "User-Agent": "MeshTerm"})
+        "User-Agent": "MeshHop"})
     try:
         with urllib.request.urlopen(req, timeout=40) as r:
             json.loads(r.read() or b"{}")
@@ -187,8 +187,8 @@ def send(data_dir, note="", reason="manual", node="", url=None, conf_path="/etc/
                 with open(shot, "rb") as f:
                     img = f.read()
                 sreq = urllib.request.Request(url, data=img, method="PUT", headers={
-                    "Filename": os.path.basename(path)[:-4] + ".jpg", "Title": _hdr(f"MeshTerm screenshot from {who}"),
-                    "Message": "Screenshot", "User-Agent": "MeshTerm"})
+                    "Filename": os.path.basename(path)[:-4] + ".jpg", "Title": _hdr(f"MeshHop screenshot from {who}"),
+                    "Message": "Screenshot", "User-Agent": "MeshHop"})
                 with urllib.request.urlopen(sreq, timeout=60) as r2:
                     r2.read()
             except Exception:
@@ -205,12 +205,12 @@ def send_request(text, node="", url=None):
         return False, "No address is set up for requests"
     version = _read(os.path.join(APP_DIR, "VERSION")).strip()
     who = node or socket.gethostname()
-    body = (f"MeshTerm feature request\nFrom:    {who} ({socket.gethostname()})\nVersion: {version}\n"
+    body = (f"MeshHop feature request\nFrom:    {who} ({socket.gethostname()})\nVersion: {version}\n"
             f"Time:    {datetime.datetime.now().astimezone():%Y-%m-%d %H:%M %Z}\n\n{text}\n")
     name = f"meshterm-request-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
     req = urllib.request.Request(url, data=body.encode(), method="PUT", headers={
-        "Filename": name, "Title": _hdr(f"MeshTerm feature request from {who}"), "Message": _hdr(text),
-        "Tags": "bulb", "User-Agent": "MeshTerm"})
+        "Filename": name, "Title": _hdr(f"MeshHop feature request from {who}"), "Message": _hdr(text),
+        "Tags": "bulb", "User-Agent": "MeshHop"})
     try:
         with urllib.request.urlopen(req, timeout=30) as r:
             r.read()

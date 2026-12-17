@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Screenshots of the MeshTerm web app (headless Chromium) plus JavaScript errors.
+"""Screenshots of the MeshHop web app (headless Chromium) plus JavaScript errors.
 Usage: tools/web-shot.py OUTDIR [--phone] STEP [STEP...]
   STEP = a tab name (home chats nodes map radio status settings packets search: opens it and saves OUTDIR/<tab>.jpg)
        | click:CSS (click an element, e.g. click:#rep)  | js:CODE (run JavaScript)  | type:CSS|TEXT (click then type) | press:KEY (e.g. press:Enter) | wait:MS  | shot:NAME (save OUTDIR/NAME.jpg)

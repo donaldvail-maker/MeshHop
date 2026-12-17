@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MeshTerm - a single-purpose, full-screen MeshCore messaging terminal.
+MeshHop - a single-purpose, full-screen MeshCore messaging terminal.
 
 Hardware: Raspberry Pi 3B + Heltec V4 flashed with MeshCore "Companion Radio (USB)"
 firmware, a standard desktop LCD monitor (HDMI) and a USB keyboard. Runs straight on the Linux text console
@@ -789,7 +789,7 @@ class App:
         scr.erase()
         h, w = scr.getmaxyx()
         if h < 12 or w < 60:
-            self.put(0, 0, "Window too small for MeshTerm (need 60x12)")
+            self.put(0, 0, "Window too small for MeshHop (need 60x12)")
             scr.refresh()
             return
         BAR = curses.color_pair(1) | curses.A_BOLD
@@ -798,7 +798,7 @@ class App:
         # ---- title bar
         self.put(0, 0, " " * w, BAR)
         link = "RADIO LINKED" if self.connected else "NO RADIO"
-        left = f"  MeshTerm   {self.node_name}   [{link}]"
+        left = f"  MeshHop   {self.node_name}   [{link}]"
         right = time.strftime("%a %b %d  %H:%M  ")
         self.put(0, 0, left[: max(0, w - len(right) - 1)], BAR)
         self.put(0, w - len(right), right, BAR)
@@ -1156,7 +1156,7 @@ class App:
         if self.modal == "power":
             lines = ["  POWER  ", "", " S  Shut down", " R  Reboot", " X  Exit to login shell", "", " Esc  Cancel "]
         else:
-            lines = [" MESHTERM HELP ", "",
+            lines = [" MeshHop HELP ", "",
                      " Enter      send message",
                      " Tab/Down   next conversation",
                      " S-Tab/Up   previous conversation",

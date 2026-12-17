@@ -1,14 +1,14 @@
 #!/bin/bash
-# Builds a ready-to-flash MeshTerm SD card image from the official Raspberry Pi OS Lite (64-bit).
+# Builds a ready-to-flash MeshHop SD card image from the official Raspberry Pi OS Lite (64-bit).
 # Run this ON a 64-bit Raspberry Pi (Pi 3/4/5) with ~8 GB free, from inside the meshterm folder:
 #
 #   sudo ./make-image.sh                    -> meshterm-YYYY-MM-DD.img.xz (dashboard at boot)
 #   sudo ./make-image.sh --ui classic       -> boots the text interface instead
 #   sudo ./make-image.sh --base file.img.xz -> use an already-downloaded Pi OS Lite image
 #
-# The image boots straight into MeshTerm with no setup screens. Flash it with Raspberry Pi Imager
+# The image boots straight into MeshHop with no setup screens. Flash it with Raspberry Pi Imager
 # ("Use custom"); Imager's OS customisation (Wi-Fi, user + password, SSH) still works if you want
-# network access for maintenance - it's optional, MeshTerm itself needs no user account.
+# network access for maintenance - it's optional, MeshHop itself needs no user account.
 set -euo pipefail
 
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -68,7 +68,7 @@ cp "$MNT/tmp/resolv.conf.host" "$MNT/etc/resolv.conf"
 printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"; chmod 755 "$MNT/usr/sbin/policy-rc.d"
 
 # ---------------------------------------------------------------- install ---
-say "Running the MeshTerm installer inside the image"
+say "Running the MeshHop installer inside the image"
 mkdir -p "$MNT/tmp/meshterm"
 for f in install.sh meshterm.py meshdash.py meshlite.py mapdl.py vncsrv.py mapdata.py webui.py bugreport.py report-url meshterm-launch meshterm-update update-key.pub update-url \
          meshterm.conf README.md CHANGELOG.json apple-touch-icon.png icon-192.png icon-512.png favicon.png; do
@@ -78,7 +78,7 @@ chroot "$MNT" /bin/bash /tmp/meshterm/install.sh --ui "$UI"
 
 # ----------------------------------------------------- image-only tweaks ---
 say "Image tweaks: no first-boot user prompt, keyboard $KBD, time zone $TZONE"
-# Pi OS asks for a username on first boot unless Imager set one. MeshTerm doesn't need a login,
+# Pi OS asks for a username on first boot unless Imager set one. MeshHop doesn't need a login,
 # so skip that dialog (Imager customisation via cloud-init still creates a user if you ask it to).
 chroot "$MNT" systemctl disable userconfig.service >/dev/null 2>&1 || true
 chroot "$MNT" systemctl mask userconfig.service >/dev/null 2>&1 || true

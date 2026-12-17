@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """
-MeshDash - the graphical dashboard interface for MeshTerm.
+MeshDash - the graphical dashboard interface for MeshHop.
 
 Draws straight to the screen with pygame/SDL over KMS/DRM (no desktop needed) and
-reuses MeshTerm's radio engine, so both interfaces behave the same on the mesh.
+reuses MeshHop's radio engine, so both interfaces behave the same on the mesh.
 
 Keys
   F1 Home   F2 Chat   F3 Nodes   F4 Map   F5 Radio   F6 System
@@ -198,7 +198,7 @@ SCREENS = ["home", "chat", "nodes", "map", "radio", "system", "outpost", "settin
 LABELS = {"home": "Home", "chat": "Chat", "nodes": "Nodes", "map": "Map", "radio": "Radio", "system": "System", "outpost": "Outpost", "settings": "Settings", "flasher": "Flasher"}
 TILE_URL = CFG.get("map_tiles", "https://tile.openstreetmap.org/{z}/{x}/{y}.png")
 TILE_DIR = os.path.join(DATA_DIR, "tiles")
-UA = "MeshTerm/1.0 (personal MeshCore terminal; Raspberry Pi)"
+UA = "MeshHop/1.0 (personal MeshCore terminal; Raspberry Pi)"
 
 
 def first(paths):
@@ -306,7 +306,7 @@ class Font:
 
 # ------------------------------------------------------------------ engine ---
 class Engine(core.App):
-    """MeshTerm's radio engine without the curses screen."""
+    """MeshHop's radio engine without the curses screen."""
 
     def __init__(self):
         super().__init__(None)
@@ -765,7 +765,7 @@ class Dash:
             if self.scr is None:
                 self.scr = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
             self.W, self.H = self.scr.get_size()
-        pygame.display.set_caption("MeshTerm")
+        pygame.display.set_caption("MeshHop")
         import vncsrv
         self.vnc = vncsrv.VncHost(core, pygame, dlog, (self.W, self.H))     # screen sharing for VNC viewers (settings vnc = on)
         pygame.mouse.set_visible(True)
@@ -1432,8 +1432,8 @@ class Dash:
     def draw_topbar(self):
         e = self.e
         x = self.S(112)
-        self.text("MESHTERM", (x, self.S(22)), "title", TEXT)
-        nx = x + self.f["title"].width("MESHTERM") + self.S(18)
+        self.text("MeshHop", (x, self.S(22)), "title", TEXT)
+        nx = x + self.f["title"].width("MeshHop") + self.S(18)
         self.text(e.node_name, (nx, self.S(30)), "body", DIM)
         px = nx + self.f["body"].width(e.node_name) + self.S(24)
         rc = getattr(e, "radio_cfg", {}) or {}
@@ -2553,7 +2553,7 @@ class Dash:
             sel_rects[key] = r
         sel_rects = {}
         pv = "No radio found. Plug one in with a USB cable" if not port else (
-            port["label"] + ("   (in use by MeshTerm)" if port["mine"] else "   (extra radio)" if any(q["mine"] for q in ports) else ""))
+            port["label"] + ("   (in use by MeshHop)" if port["mine"] else "   (extra radio)" if any(q["mine"] for q in ports) else ""))
         exp = self.fl_exp_list()
         xb = self.fl_exp_pick()
         selector(c.y + S(66), "Radio to flash", pv, "p", len(ports))
@@ -2630,7 +2630,7 @@ class Dash:
         # --- the open drop-down list, on top of everything
         k = fl.get("open")
         if k and k in sel_rects:
-            opts = {"p": [p["label"] + ("   (in use by MeshTerm)" if p["mine"] else "   (extra radio)" if any(q["mine"] for q in ports) else "") for p in ports],
+            opts = {"p": [p["label"] + ("   (in use by MeshHop)" if p["mine"] else "   (extra radio)" if any(q["mine"] for q in ports) else "") for p in ports],
                     "s": srcs, "b": [b["label"] for b in boards],
                     "x": (["None - use the Firmware and Board above"] + [b["label"] for b in exp]) if exp else []}[k]
             col = {"p": CYAN, "s": AMBER if fl["s"] else CYAN, "b": GREEN, "x": RED}[k]
@@ -2998,15 +2998,15 @@ class Dash:
         tog("Extra logging", "Keeps a detailed log for bug reports", str(CFG.get("log_verbose", "on")).lower() != "off", ("verbose",))
         go("Processes", "What is using the Pi", ("top",))
         go("Back up settings", "Saves a dated copy. /restore brings one back", ("backup",))
-        go("Command console", "Type MeshTerm commands, see what they say", ("console", "cli"))
+        go("Command console", "Type MeshHop commands, see what they say", ("console", "cli"))
         sec("Help")
         go("Release notes", "What changed in each version", ("notes",))
         go("Report a problem", "Sends the logs to the maintainer", ("report",))
         go("Request a feature", "Tell the maintainer what you want", ("request",))
         sec("Advanced")
         go("Pi terminal", "A shell on this Pi. Needs a keyboard", ("console", "shell"))
-        go("MeshTerm Lite", "Switch to the light screen (for slow Pis)",
-           ("confirm", "Switch to MeshTerm Lite?", ("ui", "classic")))
+        go("MeshHop Lite", "Switch to the light screen (for slow Pis)",
+           ("confirm", "Switch to MeshHop Lite?", ("ui", "classic")))
         return rows
 
     def set_coll(self):
@@ -3837,7 +3837,7 @@ class Dash:
         up = self.e.update
         st = up.get("state")
         self.tile_head(r, "Software", PURPLE, "F1–F6 screens  ·  /help for keys & commands")
-        self.text(f"MeshTerm {core.installed_version()}", (r.x + S(22), r.y + S(56)), "big", TEXT)
+        self.text(f"MeshHop {core.installed_version()}", (r.x + S(22), r.y + S(56)), "big", TEXT)
         self.button((r.right - S(230), r.y + S(58), S(208), S(52)), "Release notes", ("notes",), PURPLE)
         col = {"available": MAGENTA, "error": RED, "current": GREEN, "installing": AMBER,
                "restarting": AMBER, "checking": CYAN}.get(st, DIM)
@@ -3864,7 +3864,7 @@ class Dash:
         by = r.bottom - S(164)
         if st == "available":
             self.button((r.x + S(22), by, bw, S(66)), f"Install {up.get('latest')}",
-                        ("confirm", f"Install MeshTerm {up.get('latest')}? It restarts afterwards.",
+                        ("confirm", f"Install MeshHop {up.get('latest')}? It restarts afterwards.",
                          ("update", "install")), MAGENTA, not busy)
         else:
             self.button((r.x + S(22), by, bw, S(66)), "Check now", ("update", "check"), CYAN, not busy)
@@ -3878,7 +3878,7 @@ class Dash:
         bw, bh = S(320), S(72)
         y = r.y + S(64)
         x = r.x + S(24)
-        self.button((x, y, bw, bh), "MeshTerm Lite", ("confirm", "Switch to MeshTerm Lite?",
+        self.button((x, y, bw, bh), "MeshHop Lite", ("confirm", "Switch to MeshHop Lite?",
                                                                ("ui", "classic")), CYAN)
         x += bw + S(20)
         self.button((x, y, S(220), bh), "Reboot", ("confirm", "Reboot the Pi?", ("power", "reboot")), AMBER)
@@ -3977,7 +3977,7 @@ class Dash:
                      ("A wrong or interrupted bootloader can leave a radio dead until a hardware programmer fixes it.", RED),
                      "Try a spare radio first. Keep it plugged in and don't unplug it while it runs.",
                      "Firmware, contacts and identity are normally kept. If it won't start MeshCore, flash the firmware again."]
-                    + ([] if g is not None else [("MeshTerm couldn't tell which board this is - check the Board field.", AMBER)]),
+                    + ([] if g is not None else [("MeshHop couldn't tell which board this is - check the Board field.", AMBER)]),
             "extra": ("Download to Pi", ("blsave",), PURPLE),
         }
         e.dirty = True
@@ -3991,7 +3991,7 @@ class Dash:
             sh["msg"] = "Plug the radio in first, then pick it on the Flasher page"
             return
         b = e.BL_BOARDS[int(v["board"])]
-        own = " MeshTerm will disconnect from it and reconnect afterwards." if port["mine"] else ""
+        own = " MeshHop will disconnect from it and reconnect afterwards." if port["mine"] else ""
         self.sheet = None
         self.modal = ("confirm", f"Flash the {b['label']} bootloader onto {port['label'][:36]}? Do NOT unplug it.{own}",
                       ("blgo", int(v["board"])))
@@ -4041,13 +4041,13 @@ class Dash:
     # -------------------------------------------------- change radio (keep identity)
     SWAP_STEPS = [
         ("With your OLD radio still plugged in, press Back up this radio below.",
-         "MeshTerm copies its identity key, contacts, channels and settings onto the Pi."),
+         "MeshHop copies its identity key, contacts, channels and settings onto the Pi."),
         ("Leave 'Give the old radio a new identity' ticked (recommended).",
          "Straight after the backup the old radio gets a new random key and is renamed 'Spare XXXX', so it can "
          "never be mistaken for you if it's switched on again."),
         ("Unplug the old radio, then plug in the new one.",
          "Any MeshCore radio with Companion USB firmware works - Heltec, RAK4631 / WisMesh, Seeed, LilyGO..."),
-        ("MeshTerm notices the new radio and opens this screen again. Press Move my identity.",
+        ("MeshHop notices the new radio and opens this screen again. Press Move my identity.",
          "Your key goes onto the new radio, followed by your contacts, channels and settings. It takes about a minute."),
         ("Send an advert (Radio screen). That's it.",
          "Everyone who has you as a contact keeps reaching you, with no need to re-add anything."),
@@ -4081,7 +4081,7 @@ class Dash:
 
     def draw_sheet_back(self, sh):
         S = self.S
-        r = self.sheet_frame(1180, 960, GREEN, "\u2600  BACK ON THE GRID  \u2600", "MeshTerm has rejoined the internet.")
+        r = self.sheet_frame(1180, 960, GREEN, "\u2600  BACK ON THE GRID  \u2600", "MeshHop has rejoined the internet.")
         y = r.y + S(120)
         for para in self.BACK:
             for ln in self.wrap(para, "body", r.w - S(80)):
@@ -4095,7 +4095,7 @@ class Dash:
 
     def draw_sheet_doom(self, sh):
         S = self.S
-        r = self.sheet_frame(1180, 780, AMBER, "☢  OFFLINE MODE ENGAGED  ☢", "MeshTerm is now off the grid.")
+        r = self.sheet_frame(1180, 780, AMBER, "☢  OFFLINE MODE ENGAGED  ☢", "MeshHop is now off the grid.")
         y = r.y + S(120)
         for para in self.DOOM:
             for ln in self.wrap(para, "body", r.w - S(80)):
@@ -4108,7 +4108,7 @@ class Dash:
                     ("doom_ok",), AMBER)
 
     HIDE = [
-        "The MeshTerm is now sitting very still in the bushes, quietly observing nodes in their natural habitat.",
+        "The MeshHop is now sitting very still in the bushes, quietly observing nodes in their natural habitat.",
         "Here we see a repeater, relaying its daily packets with quiet dignity. Over there, a lone end node adverts "
         "into the wind, unaware that it is being watched.",
         "Please do not feed, advert or message the wildlife. Nothing will be transmitted from this Pi until the hide "
@@ -4116,7 +4116,7 @@ class Dash:
     ]
 
     HIDE_OFF = [
-        "The hide has been packed up, the binoculars are back in their case, and the MeshTerm has emerged from "
+        "The hide has been packed up, the binoculars are back in their case, and the MeshHop has emerged from "
         "the bushes with leaves in its antenna.",
         "The wildlife has been informed that it is no longer being watched, and has resumed advertising with "
         "renewed confidence. Transmitting is back.",
@@ -4179,7 +4179,7 @@ class Dash:
             y += S(14)
         y += S(4)
         for ln in self.wrap("Never run two radios with the same identity at once - it confuses routing for "
-                            "everyone. Some firmware builds block exporting or importing keys; if so MeshTerm "
+                            "everyone. Some firmware builds block exporting or importing keys; if so MeshHop "
                             "says so and changes nothing. The backup stays on this Pi only, and is never put in "
                             "problem reports or shown on the web page.", "small", w):
             self.text(ln, (x, y), "small", AMBER)
@@ -4263,7 +4263,7 @@ class Dash:
         e = self.e
         shell = sh.get("mode") == "shell"
         r = self.sheet_frame(1500, 980, AMBER if shell else GREEN, "Pi terminal" if shell else "Command console",
-                             ("Runs on this Pi as the MeshTerm user. " if shell else "Type help for commands. ") +
+                             ("Runs on this Pi as the MeshHop user. " if shell else "Type help for commands. ") +
                              "Up/Down recalls, PgUp/PgDn scrolls, Esc closes.")
         box = pygame.Rect(r.x + S(34), r.y + S(104), r.w - S(68), r.h - S(104) - S(110))
         pygame.draw.rect(self.scr, (0, 0, 0), box, border_radius=S(10))
@@ -4326,7 +4326,7 @@ class Dash:
     def draw_sheet_notes(self, sh):
         S = self.S
         r = self.sheet_frame(1500, 980, PURPLE, "Release notes",
-                             f"You have MeshTerm {core.installed_version()}.  Scroll for older versions.")
+                             f"You have MeshHop {core.installed_version()}.  Scroll for older versions.")
         body = pygame.Rect(r.x + S(34), r.y + S(104), r.w - S(68), r.h - S(130))
         # lay everything out once per width, then draw the visible part
         key = (body.w, len(sh["notes"]))
@@ -4388,7 +4388,7 @@ class Dash:
         self.sheet = {
             "kind": "form", "title": "Request a feature", "focus": 0, "msg": "", "busy": False,
             "save": self.save_request, "size": (1240, 600), "accent": CYAN, "save_label": "Send request",
-            "sub": "Something you'd like MeshTerm to do? It goes straight to the developer. Needs internet.",
+            "sub": "Something you'd like MeshHop to do? It goes straight to the developer. Needs internet.",
             "fields": [F("idea", "Your idea", "text", "", maxlen=2000, pos=(0, 0), wide=True,
                          hint="e.g. a sound when a message arrives")],
         }
@@ -4417,13 +4417,13 @@ class Dash:
         self.sheet = {
             "kind": "form", "title": "Report a problem", "focus": 0, "msg": "", "busy": False,
             "save": self.save_report, "size": (1240, 640), "accent": MAGENTA, "save_label": "Send report",
-            "sub": "Sends MeshTerm's logs and system details to the developer so they can see what went wrong.",
+            "sub": "Sends MeshHop's logs and system details to the developer so they can see what went wrong.",
             "fields": [F("note", "What happened? (optional)", "text", "", maxlen=2000, pos=(0, 0), wide=True,
                          hint="e.g. the screen froze after about 30 seconds"),
                        F("shot", "Screenshot", "choice", "yes", pos=(0, 1), wide=True,
                          choices=[("yes", "Attach a screenshot of the screen you were just on"),
                                   ("no", "Don't attach a screenshot")])],
-            "note": ["Included: MeshTerm and system logs, radio/USB details, settings (no passwords).",
+            "note": ["Included: MeshHop and system logs, radio/USB details, settings (no passwords).",
                      "Not included: your messages or contacts. A screenshot may show what was on screen.", "Needs internet."],
         }
         self.e.dirty = True
@@ -4733,7 +4733,7 @@ class Dash:
             self.text(f"+ {len(items) - list_h // rowh} more", (r.x + S(34), y + list_h), "small", DIM)
         y = r.bottom - S(250)
         self.text("IMPORT A CONTACT CARD", (r.x + S(34), y), "head", GREEN)
-        self.text("Type the meshcore://… card from another node (MeshTerm's “My contact card”, or a contact/add link).",
+        self.text("Type the meshcore://… card from another node (MeshHop's “My contact card”, or a contact/add link).",
                   (r.x + S(34), y + S(30)), "small", DIM, maxw=r.w - S(68))
         box = pygame.Rect(r.x + S(32), y + S(70), r.w - S(64) - S(260), S(56))
         foc = sh.get("focus") == "card"
@@ -5489,9 +5489,9 @@ class Dash:
         mw = (r.w - S(64) - 3 * S(16)) // 4
         y = r.y + S(110)
         pct = pf["cpu"]
-        self.perf_meter(pygame.Rect(r.x + S(32), y, mw, S(104)), "MeshTerm CPU (100% = one core)", f"{pct:.0f}%",
+        self.perf_meter(pygame.Rect(r.x + S(32), y, mw, S(104)), "MeshHop CPU (100% = one core)", f"{pct:.0f}%",
                         pct / 100, GREEN if pct < 40 else AMBER if pct < 80 else RED)
-        self.perf_meter(pygame.Rect(r.x + S(32) + (mw + S(16)), y, mw, S(104)), "MeshTerm memory",
+        self.perf_meter(pygame.Rect(r.x + S(32) + (mw + S(16)), y, mw, S(104)), "MeshHop memory",
                         f"{pf['rss']} MB", pf["rss"] / max(1, pf["pi_total"]), CYAN)
         self.perf_meter(pygame.Rect(r.x + S(32) + 2 * (mw + S(16)), y, mw, S(104)), "Whole Pi memory",
                         f"{pf['pi_used']} / {pf['pi_total']} MB", pf["pi_used"] / max(1, pf["pi_total"]), BLUE)
@@ -5775,7 +5775,7 @@ class Dash:
         if qs:
             self.scr.blit(qs, (qx, r.y + S(110)))
         lines = ["Phone (MeshCore app):", "⋮ menu > Add Contact > Scan QR Code, then point the phone at this screen.",
-                 "", "Another MeshTerm:", "type /add followed by this card:"]
+                 "", "Another MeshHop:", "type /add followed by this card:"]
         y = r.y + S(116)
         for ln in lines:
             bold = ln.endswith(":") and not ln.startswith("type")
@@ -5811,7 +5811,7 @@ class Dash:
         else:
             tx = qx
         lines = ["Phone (MeshCore app):", "⋮ menu > Add Contact > Scan QR Code, then point the phone at this screen.",
-                 "", "Another MeshTerm:", "type /add followed by this card (it also carries your location):"]
+                 "", "Another MeshHop:", "type /add followed by this card (it also carries your location):"]
         y = r.y + S(116)
         for ln in lines:
             bold = ln.endswith(":") and not ln.startswith("type")
@@ -5976,10 +5976,10 @@ class Dash:
             e.con_until = time.time() + 600
             if mode == "shell":
                 if not e.sh_log:
-                    e.sh_add("out", "Shell on this Pi. Commands run as the MeshTerm user and stop after 20 seconds.")
+                    e.sh_add("out", "Shell on this Pi. Commands run as the MeshHop user and stop after 20 seconds.")
                 dlog("ui: shell console opened")
             elif not e.con_log:
-                e.con_add("out", "MeshTerm command console. Type help for the list.")
+                e.con_add("out", "MeshHop command console. Type help for the list.")
             self.sheet = {"kind": "console", "mode": mode, "text": "", "hist": e.sh_hist if mode == "shell" else [],
                           "hi": len(e.sh_hist) if mode == "shell" else 0, "scroll": 0, "focus": "cmd"}
         elif kind == "conrun" and sh and sh["kind"] == "console":
@@ -6307,8 +6307,8 @@ class Dash:
             self.text("Commands", (r.x + S(30), r.y + S(24)), "title", TEXT)
             lines = [("/join #name", "join a hashtag channel"), ("/join name KEY", "join a private channel (32 hex)"),
                      ("/leave [#name]", "leave the open (or named) channel"), ("/channels", "list channel slots"),
-                     ("/name New Name", "rename this node"), ("/location lat,lon", "set this node's location"), ("/update", "check for a MeshTerm update"), ("/remote on|off", "remote access (System > Remote access)"), ("/report [what]", "send a problem report with logs"), ("/request idea", "send a feature request"), ("/nick Name", "nickname for the open contact"), ("/radio retire|restore", "swap radios, keep your identity"), ("/add meshcore://…", "add a contact from a card"),
-                     ("//text", "send a message that starts with /"), ("/ui lite", "switch to MeshTerm Lite, the light interface"), ("Ctrl+A", "send a flood advert"),
+                     ("/name New Name", "rename this node"), ("/location lat,lon", "set this node's location"), ("/update", "check for a MeshHop update"), ("/remote on|off", "remote access (System > Remote access)"), ("/report [what]", "send a problem report with logs"), ("/request idea", "send a feature request"), ("/nick Name", "nickname for the open contact"), ("/radio retire|restore", "swap radios, keep your identity"), ("/add meshcore://…", "add a contact from a card"),
+                     ("//text", "send a message that starts with /"), ("/ui lite", "switch to MeshHop Lite, the light interface"), ("Ctrl+A", "send a flood advert"),
                      ("F1 – F6", "switch screens"), ("Esc", "close this / clear input")]
             y = r.y + S(90)
             step = min(S(48), (r.bottom - S(30) - y) // len(lines))   # always fits inside the box
@@ -6371,7 +6371,7 @@ class Dash:
             r.center = (self.W // 2, self.H // 2)
             self.panel(r, GREEN, hi=True)
             self.text("Update complete", (r.centerx, r.y + S(40)), "title", TEXT, "midtop")
-            self.text(f"You are now up to date on MeshTerm {ver}", (r.centerx, r.y + S(110)), "bodyb", GREEN, "midtop")
+            self.text(f"You are now up to date on MeshHop {ver}", (r.centerx, r.y + S(110)), "bodyb", GREEN, "midtop")
             self.text(f"Updated from version {old}", (r.centerx, r.y + S(158)), "small", DIM, "midtop")
             y = r.y + S(215)
             for ln in lines:
@@ -6387,7 +6387,7 @@ class Dash:
             r = pygame.Rect(0, 0, maxw, S(450) + S(40) * len(lines))
             r.center = (self.W // 2, self.H // 2)
             self.panel(r, MAGENTA, hi=True)
-            self.text(f"MeshTerm {ver} is ready", (r.centerx, r.y + S(40)), "title", TEXT, "midtop")
+            self.text(f"MeshHop {ver} is ready", (r.centerx, r.y + S(40)), "title", TEXT, "midtop")
             self.text(f"You have {core.installed_version()}", (r.centerx, r.y + S(96)), "small", DIM, "midtop")
             y = r.y + S(150)
             for ln in lines:
@@ -6408,7 +6408,7 @@ class Dash:
                                                             (cb.right - S(6), cb.y + S(8))], max(2, S(4)))
             self.text(lab, (cb.right + S(14), cb.y + S(2)), "body", TEXT)
             self.hits.append((pygame.Rect(cb.x - S(8), cb.y - S(8), S(34) + S(14) + lw + S(24), S(50)), ("upd_auto",)))
-            self.text("Updating takes about 10 seconds and restarts MeshTerm.", (r.centerx, r.bottom - S(165)),
+            self.text("Updating takes about 10 seconds and restarts MeshHop.", (r.centerx, r.bottom - S(165)),
                       "small", DIM, "midtop")
             self.button((r.centerx - S(300), r.bottom - S(100), S(280), S(70)), "Update now", ("upd_now",), MAGENTA)
             self.button((r.centerx + S(20), r.bottom - S(100), S(280), S(70)), "Delay 30 min", ("upd_delay",), DIM)
