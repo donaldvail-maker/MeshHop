@@ -244,7 +244,7 @@ class WebUI:
             return await self.send(writer, 200, PAGE, "text/html")
         if method == "GET" and path == "/manifest.json":
             return await self.send(writer, 200, {"name": "MeshTerm", "short_name": "MeshTerm", "display": "standalone",
-                                                 "background_color": "#0e0a24", "theme_color": "#0e0a24",
+                                                 "background_color": "#111316", "theme_color": "#111316",
                                                  "start_url": "/", "icons": [
                                                      {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png"},
                                                      {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png",
