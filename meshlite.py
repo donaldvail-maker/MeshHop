@@ -1612,7 +1612,7 @@ class Lite:
                 port = core.CFG.get("remote_port", 8765)
                 host = (aw.get("dns") or "") if aw.get("state") == "Running" and aw.get("public") else ""
                 code = rm.new_pair_code("read" if ro else "full")
-                url = "meshterm://pair?code=%s&lan=%s:%s" % (code, ip, port) + ("&host=" + host if host else "")
+                url = "meshhop://pair?code=%s&lan=%s:%s" % (code, ip, port) + ("&host=" + host if host else "")
                 self.qrov = {"title": "Pair the MeshHop app%s (valid 10 min)" % (" - READ ONLY" if ro else ""), "url": url,
                              "note": "Code: %s   (%s)" % (code, "read-only" if ro else "full access")}
         elif k == "remoteforget":

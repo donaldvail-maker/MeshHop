@@ -63,7 +63,7 @@ import time
 import traceback
 from collections import deque
 
-VERSION = "1.8.186"
+VERSION = "1.8.188"
 UPDATER = "/opt/meshhop/meshhop-update"
 
 
