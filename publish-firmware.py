@@ -20,7 +20,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = os.path.expanduser("~/.meshterm-signing/update-key.pem")
-REMOTE = "gdrive:MeshTerm/updates"
+REMOTE = "gdrive:MeshHop/updates"
 DL = "https://drive.usercontent.google.com/download?id={}&export=download&confirm=t"
 
 

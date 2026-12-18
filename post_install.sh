@@ -8,6 +8,24 @@ if [ -f "$U" ] && ! grep -q '^SupplementaryGroups=.*systemd-journal' "$U"; then
     sed -i 's/^SupplementaryGroups=\(.*\)$/SupplementaryGroups=\1 systemd-journal adm/' "$U"
     systemctl daemon-reload || true
 fi
+# New MeshHop names alongside the old ones (the real files keep their old names for now, so updates keep working).
+# meshhop-update, /opt/meshhop, /var/lib/meshhop, /etc/meshhop.conf and "systemctl ... meshhop" all reach the same things.
+ML=/var/lib/meshterm/alias.log
+alias_link() { # target link
+    if [ -e "$1" ] && [ ! -e "$2" ] && [ ! -L "$2" ]; then
+        ln -s "$1" "$2" && echo "$(date '+%F %T') linked $2 -> $1" >> "$ML" || true
+    fi
+}
+alias_link /opt/meshterm /opt/meshhop
+alias_link /var/lib/meshterm /var/lib/meshhop
+alias_link /etc/meshterm.conf /etc/meshhop.conf
+alias_link /opt/meshterm/meshterm-update /usr/local/bin/meshhop-update
+alias_link /opt/meshterm/meshterm-launch /usr/local/bin/meshhop-launch
+if [ -f /etc/systemd/system/meshterm.service ] && [ ! -e /etc/systemd/system/meshhop.service ]; then
+    ln -s /etc/systemd/system/meshterm.service /etc/systemd/system/meshhop.service && systemctl daemon-reload || true
+    echo "$(date '+%F %T') linked meshhop.service" >> "$ML" 2>/dev/null || true
+fi
+chown meshterm:meshterm "$ML" 2>/dev/null || true
 # Message sounds play through the monitor's HDMI speakers
 usermod -aG audio meshterm 2>/dev/null || true
 if [ -f "$U" ] && grep -q '^SupplementaryGroups=' "$U" && ! grep -q '^SupplementaryGroups=.*audio' "$U"; then

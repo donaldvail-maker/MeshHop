@@ -151,11 +151,11 @@ def _hdr(text):
 def save(data_dir, text):
     folder = os.path.join(data_dir, "reports")
     os.makedirs(folder, exist_ok=True)
-    name = f"meshterm-report-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
+    name = f"meshhop-report-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
     path = os.path.join(folder, name)
     with open(path, "w") as f:
         f.write(text)
-    old = sorted(glob.glob(os.path.join(folder, "meshterm-report-*.txt")))
+    old = sorted(glob.glob(os.path.join(folder, "meshterm-report-*.txt")) + glob.glob(os.path.join(folder, "meshhop-report-*.txt")), key=os.path.getmtime)
     for p in old[:-20]:   # keep the last 20
         try:
             os.remove(p)
@@ -207,7 +207,7 @@ def send_request(text, node="", url=None):
     who = node or socket.gethostname()
     body = (f"MeshHop feature request\nFrom:    {who} ({socket.gethostname()})\nVersion: {version}\n"
             f"Time:    {datetime.datetime.now().astimezone():%Y-%m-%d %H:%M %Z}\n\n{text}\n")
-    name = f"meshterm-request-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
+    name = f"meshhop-request-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
     req = urllib.request.Request(url, data=body.encode(), method="PUT", headers={
         "Filename": name, "Title": _hdr(f"MeshHop feature request from {who}"), "Message": _hdr(text),
         "Tags": "bulb", "User-Agent": "MeshHop"})

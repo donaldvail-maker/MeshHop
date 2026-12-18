@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs on testpi: listens for MeshHop problem reports on the ntfy topic, saves each one to
-~/meshterm-reports and copies it to Google Drive (gdrive:MeshTerm/reports).
+~/meshterm-reports and copies it to Google Drive (gdrive:MeshHop/reports).
 
 ntfy.sh keeps messages 12 h and attachments 3 h, so this catches up after short outages.
 """
@@ -55,7 +55,7 @@ def handle(ev):
         with open(path, "w") as f:
             f.write(ev.get("message", ""))
     if name.lower().endswith((".jpg", ".png")):          # a screenshot sent with a report: copy it, no extra alert
-        r = subprocess.run(["rclone", "copy", path, "gdrive:MeshTerm/reports", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
+        r = subprocess.run(["rclone", "copy", path, "gdrive:MeshHop/reports", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
                            capture_output=True, text=True, timeout=600)
         log(f"saved screenshot {name}" + ("" if r.returncode == 0 else f" (Drive copy failed: {r.stderr.strip()[-200:]})"))
         return
@@ -67,7 +67,7 @@ def handle(ev):
     who = (ev.get("title") or "").split(" from ", 1)[-1] if " from " in (ev.get("title") or "") else "a MeshHop"
     text = ev.get("message", "") if request else (ev.get("message", "") or "") + "\n(full report saved on testpi)"
     alert(("New feature request from " if request else "Problem report from ") + who, text, request)
-    r = subprocess.run(["rclone", "copy", path, f"gdrive:MeshTerm/{folder}", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
+    r = subprocess.run(["rclone", "copy", path, f"gdrive:MeshHop/{folder}", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
                        capture_output=True, text=True, timeout=600)
     log(f"saved {name} -> {folder}" + ("" if r.returncode == 0 else f" (Drive copy failed: {r.stderr.strip()[-200:]})"))
     # also a trimmed, scrubbed copy in the private developer repo (best effort; never blocks or fails the report)

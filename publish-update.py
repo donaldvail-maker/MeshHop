@@ -5,7 +5,7 @@
     ./publish-update.py --notes "Summary" --detail "Change 1" --detail "Change 2"
 
 Packs the app files, signs the update with ~/.meshterm-signing/update-key.pem, uploads it to
-Google Drive (gdrive:MeshTerm/updates, via rclone) and writes meshterm-update-<version>.mtu for
+Google Drive (gdrive:MeshHop/updates, via rclone) and writes meshterm-update-<version>.mtu for
 installing from a USB stick. The version comes from VERSION = "..." in meshterm.py - bump it first.
 """
 import argparse
@@ -23,7 +23,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = os.path.expanduser("~/.meshterm-signing/update-key.pem")
-REMOTE = "gdrive:MeshTerm/updates"
+REMOTE = "gdrive:MeshHop/updates"
 FILES = {"meshterm.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "meshterm-launch": "755", "meshterm-update": "755",
          "mapdata.py": "644", "webui.py": "644", "remoteapi.py": "644", "bugreport.py": "644", "update-url": "644",
          "report-url": "644", "custom-fw-url": "644", "CHANGELOG.json": "644",

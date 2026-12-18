@@ -1,5 +1,22 @@
 [
  {
+  "version": "1.8.187",
+  "date": "2026-12-18",
+  "notes": "Phone pairing code now uses the meshhop:// link",
+  "details": [
+   "The pairing QR for the MeshHop phone app uses meshhop://pair (the app also still understands the older meshterm:// links)."
+  ]
+ },
+ {
+  "version": "1.8.186",
+  "date": "2026-12-18",
+  "notes": "New MeshHop command and folder names (the old ones still work)",
+  "details": [
+   "Added meshhop-update, meshhop-launch, /opt/meshhop, /var/lib/meshhop, /etc/meshhop.conf and 'systemctl restart meshhop'. They reach the same files as before, so nothing moves and updates are unaffected.",
+   "Problem reports and feature requests are now named meshhop-report-* and meshhop-request-*."
+  ]
+ },
+ {
   "version": "1.8.185",
   "date": "2026-12-17",
   "notes": "Sidebar logo says MH with a hop arc",

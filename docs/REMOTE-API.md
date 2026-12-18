@@ -12,7 +12,7 @@ recording messages, nodes and stats while the app is connected.
 
 ## Pairing (once per phone)
 1. At the Pi: **Pair phone (QR)**. It shows a QR code containing
-   `meshterm://pair?code=<10 chars>&lan=<ip>:<port>&host=<name>.ts.net`
+   `meshhop://pair?code=<10 chars>&lan=<ip>:<port>&host=<name>.ts.net` (older apps use the scheme `meshterm://`, same fields)
    (`host` only appears when the public address is active; `code` is single use and expires after 10 minutes).
 2. The app scans it, opens a WebSocket (to `host` with `wss://`, else to `lan` with `ws://`) and sends:
    `{"op":"pair","code":"ABCDE23456","name":"My iPhone","id":1}`
