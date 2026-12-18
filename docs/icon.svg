@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 160 160" xmlns:c2pa="http://c2pa.org/manifest">
+<rect x="0" y="0" width="160" height="160" rx="0" fill="#0e1012"/>
+<rect x="14" y="22" width="132" height="116" rx="10" fill="none" stroke="#3d6e5c" stroke-width="2"/>
+<circle cx="28" cy="36" r="3" fill="#ff5f57"/>
+<circle cx="37" cy="36" r="3" fill="#febc2e"/>
+<circle cx="46" cy="36" r="3" fill="#28c840"/>
+<text x="24" y="54" font-family="DejaVu Sans Mono, Menlo, monospace" font-size="11" fill="#6fe39a">$ meshhop</text>
+<path d="M28 124 V84 L50 108 L72 84 V124" fill="none" stroke="#7ee8a2" stroke-width="9" stroke-linejoin="miter"/>
+<path d="M96 84 V124 M130 84 V124 M96 104 H130" fill="none" stroke="#7cc8f0" stroke-width="9"/>
+<path d="M50 77 Q82 49 113 77" fill="none" stroke="#7cc8f0" stroke-width="2" stroke-dasharray="3 4" stroke-linecap="round"/>
+<circle cx="50" cy="77" r="3.5" fill="#7ee8a2"/>
+<circle cx="82" cy="63" r="3.5" fill="#febc2e"/>
+<circle cx="113" cy="77" r="3.5" fill="#7cc8f0"/>
+</svg>
