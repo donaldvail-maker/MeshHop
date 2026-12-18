@@ -155,7 +155,7 @@ def save(data_dir, text):
     path = os.path.join(folder, name)
     with open(path, "w") as f:
         f.write(text)
-    old = sorted(glob.glob(os.path.join(folder, "meshhop-report-*.txt")))
+    old = sorted(glob.glob(os.path.join(folder, "meshterm-report-*.txt")) + glob.glob(os.path.join(folder, "meshhop-report-*.txt")), key=os.path.getmtime)
     for p in old[:-20]:   # keep the last 20
         try:
             os.remove(p)

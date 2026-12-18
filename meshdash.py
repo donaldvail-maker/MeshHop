@@ -6525,7 +6525,7 @@ class Dash:
                 host = (aw.get("dns") or "") if aw.get("state") == "Running" and aw.get("public") else ""
                 ro = len(a) > 1 and a[1] == "read"
                 code = rm.new_pair_code("read" if ro else "full")
-                url = "meshterm://pair?code=%s&lan=%s:%s" % (code, ip, port) + ("&host=" + host if host else "")
+                url = "meshhop://pair?code=%s&lan=%s:%s" % (code, ip, port) + ("&host=" + host if host else "")
                 self.sheet = {"kind": "pairqr", "url": url, "t": time.time(), "code": code, "ro": ro}
         elif kind == "remoteforget":
             rm = getattr(e, "remote", None)

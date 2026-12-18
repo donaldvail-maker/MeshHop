@@ -12,10 +12,17 @@
 set -u
 log() { echo "migrate-names: $*"; }
 
-[ -d /opt/meshterm ] && [ ! -L /opt/meshterm ] && [ ! -e /opt/meshhop ] || exit 0
+[ -d /opt/meshterm ] && [ ! -L /opt/meshterm ] || exit 0
 for d in /opt/meshterm /var/lib/meshterm; do
     if mountpoint -q "$d" 2>/dev/null; then log "$d is a mount point; leaving the old names in place"; exit 0; fi
 done
+# A Pi that took the alias-only 1.8.186/1.8.187 has /opt/meshhop, /var/lib/meshhop and /etc/meshhop.conf as symlinks to the old
+# paths: drop those aliases so the real move below can happen.
+for pair in /opt/meshhop:/opt/meshterm /var/lib/meshhop:/var/lib/meshterm /etc/meshhop.conf:/etc/meshterm.conf; do
+    n=${pair%%:*}; o=${pair##*:}
+    if [ -L "$n" ] && [ -e "$o" ] && [ ! -L "$o" ] && [ "$(readlink -f "$n")" = "$(readlink -f "$o")" ]; then rm -f "$n"; fi
+done
+[ ! -e /opt/meshhop ] || exit 0
 
 mv_link() {   # mv_link OLD NEW: move OLD to NEW and leave OLD as a symlink to it
     [ -e "$1" ] && [ ! -L "$1" ] && [ ! -e "$2" ] || return 0
@@ -38,6 +45,9 @@ rm -f "$A/meshterm.py" "$A/meshterm.pyc" && rm -rf "$A/prev"
 printf '#!/bin/sh\nexec /opt/meshhop/meshhop-launch "$@"\n' > "$A/meshterm-launch"
 printf '#!/bin/sh\nexec /opt/meshhop/meshhop-update "$@"\n' > "$A/meshterm-update"
 chmod 755 "$A/meshterm-launch" "$A/meshterm-update"
+
+# /usr/local/bin/meshhop-update and -launch (added by 1.8.186/1.8.187 as links to the old names) now point at the real files
+for t in update launch; do l=/usr/local/bin/meshhop-$t; [ -L "$l" ] && ln -sfn /opt/meshhop/meshhop-$t "$l"; done
 
 # systemd: edit the existing unit in place (a running service is not touched), and make meshhop.service an alias
 U=/etc/systemd/system/meshterm.service
