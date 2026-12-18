@@ -19,8 +19,18 @@ import sys
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEY = os.path.expanduser("~/.meshterm-signing/update-key.pem")
-REMOTE = "gdrive:MeshTerm/updates"
+KEY = os.path.expanduser("~/.meshhop-signing/update-key.pem")
+def _drive_folder(sub):
+    """gdrive:MeshHop/<sub>, or the old gdrive:MeshTerm/<sub> until the Drive folder has been renamed."""
+    import subprocess
+    try:
+        out = subprocess.run(["rclone", "lsf", "--dirs-only", "gdrive:"], capture_output=True, text=True, timeout=60).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        out = []
+    return "gdrive:%s/%s" % ("MeshTerm" if "MeshTerm/" in out and "MeshHop/" not in out else "MeshHop", sub)
+
+
+REMOTE = _drive_folder("updates")
 DL = "https://drive.usercontent.google.com/download?id={}&export=download&confirm=t"
 
 

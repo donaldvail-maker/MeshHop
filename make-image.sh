@@ -1,8 +1,8 @@
 #!/bin/bash
 # Builds a ready-to-flash MeshHop SD card image from the official Raspberry Pi OS Lite (64-bit).
-# Run this ON a 64-bit Raspberry Pi (Pi 3/4/5) with ~8 GB free, from inside the meshterm folder:
+# Run this ON a 64-bit Raspberry Pi (Pi 3/4/5) with ~8 GB free, from inside the meshhop folder:
 #
-#   sudo ./make-image.sh                    -> meshterm-YYYY-MM-DD.img.xz (dashboard at boot)
+#   sudo ./make-image.sh                    -> meshhop-YYYY-MM-DD.img.xz (dashboard at boot)
 #   sudo ./make-image.sh --ui classic       -> boots the text interface instead
 #   sudo ./make-image.sh --base file.img.xz -> use an already-downloaded Pi OS Lite image
 #
@@ -49,7 +49,7 @@ if [ -z "$BASE" ]; then
   echo "$want  $BASE" | sha256sum -c -
 fi
 say "Unpacking $(basename "$BASE")"
-IMG=$WORK/meshterm.img
+IMG=$WORK/meshhop.img
 xz -dc -T0 "$BASE" > "$IMG"
 truncate -s +${GROW_MB}M "$IMG"
 parted -s "$IMG" resizepart 2 100%
@@ -69,12 +69,12 @@ printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"; chmod 755 "$MNT/us
 
 # ---------------------------------------------------------------- install ---
 say "Running the MeshHop installer inside the image"
-mkdir -p "$MNT/tmp/meshterm"
-for f in install.sh meshterm.py meshdash.py meshlite.py mapdl.py vncsrv.py mapdata.py webui.py bugreport.py report-url meshterm-launch meshterm-update update-key.pub update-url \
-         meshterm.conf README.md CHANGELOG.json apple-touch-icon.png icon-192.png icon-512.png favicon.png; do
-  [ -f "$SRC_DIR/$f" ] && cp "$SRC_DIR/$f" "$MNT/tmp/meshterm/"
+mkdir -p "$MNT/tmp/meshhop"
+for f in install.sh meshhop.py meshdash.py meshlite.py mapdl.py vncsrv.py mapdata.py webui.py bugreport.py report-url meshhop-launch meshhop-update update-key.pub update-url \
+         meshhop.conf README.md CHANGELOG.json apple-touch-icon.png icon-192.png icon-512.png favicon.png; do
+  [ -f "$SRC_DIR/$f" ] && cp "$SRC_DIR/$f" "$MNT/tmp/meshhop/"
 done
-chroot "$MNT" /bin/bash /tmp/meshterm/install.sh --ui "$UI"
+chroot "$MNT" /bin/bash /tmp/meshhop/install.sh --ui "$UI"
 
 # ----------------------------------------------------- image-only tweaks ---
 say "Image tweaks: no first-boot user prompt, keyboard $KBD, time zone $TZONE"
@@ -86,14 +86,14 @@ sed -i "s/^XKBLAYOUT=.*/XKBLAYOUT=\"$KBD\"/" "$MNT/etc/default/keyboard"
 chroot "$MNT" setupcon --save-only >/dev/null 2>&1 || true
 ln -sf "/usr/share/zoneinfo/$TZONE" "$MNT/etc/localtime"
 echo "$TZONE" > "$MNT/etc/timezone"
-mkdir -p "$MNT/var/lib/meshterm/tiles"
-chroot "$MNT" chown -R meshterm:meshterm /var/lib/meshterm
+mkdir -p "$MNT/var/lib/meshhop/tiles"
+chroot "$MNT" chown -R meshhop:meshhop /var/lib/meshhop
 cp "$SRC_DIR/README.md" "$MNT/boot/firmware/MESHHOP-README.md"
 
 # ---------------------------------------------------------------- tidy up ---
 say "Cleaning up"
 chroot "$MNT" apt-get clean
-rm -rf "$MNT/tmp/meshterm" "$MNT/tmp/resolv.conf.host" "$MNT/usr/sbin/policy-rc.d" \
+rm -rf "$MNT/tmp/meshhop" "$MNT/tmp/resolv.conf.host" "$MNT/usr/sbin/policy-rc.d" \
        "$MNT"/var/lib/apt/lists/* "$MNT"/root/.cache "$MNT"/var/log/*.log
 rm -f "$MNT/etc/resolv.conf"
 [ -e "$MNT/etc/resolv.conf.meshimg" ] || [ -L "$MNT/etc/resolv.conf.meshimg" ] && mv "$MNT/etc/resolv.conf.meshimg" "$MNT/etc/resolv.conf"
@@ -105,7 +105,7 @@ cleanup; LOOP=""
 trap - EXIT
 
 say "Compressing (this takes a few minutes)"
-OUT="$OUT_DIR/meshterm-$(date +%F).img.xz"
+OUT="$OUT_DIR/meshhop-$(date +%F).img.xz"
 xz -T0 -6 -c "$IMG" > "$OUT"
 sha256sum "$OUT" | sed "s|$OUT_DIR/||" > "$OUT.sha256"
 rm -rf "$WORK"

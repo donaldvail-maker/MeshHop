@@ -24,7 +24,7 @@ Other keys: Ctrl+A sends an advert, F12 saves a screenshot, and the mouse works 
 
 **Contacts.** By default the radio adds every node it hears. To pick them yourself, open Nodes > **+ Add contact** and turn **Auto-add** off: nodes you hear then wait in "Heard nearby" until you click **Add**. To swap contacts in person, open **My contact card**: the MeshCore phone app can scan its QR code (⋮ > Add Contact > Scan QR Code). Another MeshHop can add you by typing `/add` followed by your card text.
 
-**Settings that stick.** Name, TX power, location and auto-add are stored on the radio itself. Region/frequency, path hash and ACK choices are also saved in `/var/lib/meshterm/settings.conf` and re-applied every time the radio connects (delete that file to go back to `/etc/meshterm.conf`).
+**Settings that stick.** Name, TX power, location and auto-add are stored on the radio itself. Region/frequency, path hash and ACK choices are also saved in `/var/lib/meshhop/settings.conf` and re-applied every time the radio connects (delete that file to go back to `/etc/meshhop.conf`).
 
 **Offline maps:** on the Map screen, click **Offline maps**. Pick a region (the area on screen, a whole state, the West Coast, Western US or the whole USA) and a detail level, see the estimated size and free space, then click **Download**. Downloads run in the background, can be paused, and resume after a restart. A small world overview map is added with your first region. Rough sizes at street level: a city 50-300 MB, California about 2 GB, the lower 48 states about 27 GB; "Town level" is about 7× smaller. The exact size is measured before anything is downloaded. Downloaded areas show crisp street maps with place names and need no internet. Map data © OpenStreetMap contributors, tiles from Protomaps.
 
@@ -79,7 +79,7 @@ MeshHop uses whatever is stored on the radio: its name, its radio preset (freque
 1. Use Raspberry Pi Imager to write **Raspberry Pi OS Lite** (Bookworm) to an SD card. In the Imager settings, set the user, Wi-Fi and SSH.
 2. Copy this folder to the Pi and run:
    ```
-   cd meshterm
+   cd meshhop
    sudo ./install.sh
    sudo reboot
    ```
@@ -95,7 +95,7 @@ MeshHop uses whatever is stored on the radio: its name, its radio preset (freque
 | `--uninstall` | Puts back the normal login console |
 
 ## What the installer changes
-- **App**: installs to `/opt/meshterm` with its own Python venv and the `meshcore` library. It runs as a locked-down `meshterm` user.
+- **App**: installs to `/opt/meshhop` with its own Python venv and the `meshcore` library. It runs as a locked-down `meshhop` user.
 - **Boot**: a systemd service owns tty1 in place of the login prompt and restarts on its own if it ever crashes. The default target is multi-user, so no desktop ever loads.
 - **Quiet boot**: no rainbow splash, boot messages moved to tty3, no Pi logo, no boot delay, and no screen blanking, so the monitor stays on.
 - **Services turned off**: Bluetooth, avahi, triggerhappy, ModemManager, CUPS, the apt/man-db timers, the swapfile, udisks, the desktop login (if present) and wait-online. Logs are kept in RAM.
@@ -131,11 +131,11 @@ To send a message that really starts with `/`, type `//`.
 Delivery marks on your DMs: `[..]` sending, `[ok]` acknowledged, `[?]` no acknowledgment, `[FAIL]` not sent. Channel messages don't get acknowledgments.
 
 ## Files
-- Settings: `/etc/meshterm.conf` (interface, port, radio preset, time sync, room servers, message length)
-- Offline maps: `/var/lib/meshterm/maps` (older saved tiles: `/var/lib/meshterm/tiles`)
-- History: `/var/lib/meshterm/history.jsonl`
-- Log: `/var/lib/meshterm/meshterm.log`
-- To get back to the app from a shell: `sudo systemctl start meshterm`
+- Settings: `/etc/meshhop.conf` (interface, port, radio preset, time sync, room servers, message length)
+- Offline maps: `/var/lib/meshhop/maps` (older saved tiles: `/var/lib/meshhop/tiles`)
+- History: `/var/lib/meshhop/history.jsonl`
+- Log: `/var/lib/meshhop/meshhop.log`
+- To get back to the app from a shell: `sudo systemctl start meshhop`
 
 ## License
 

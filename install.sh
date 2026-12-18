@@ -13,9 +13,9 @@
 #   sudo ./install.sh --uninstall      undo: back to a normal login console
 set -euo pipefail
 
-APP_DIR=/opt/meshterm
-DATA_DIR=/var/lib/meshterm
-SVC_USER=meshterm
+APP_DIR=/opt/meshhop
+DATA_DIR=/var/lib/meshhop
+SVC_USER=meshhop
 SRC_DIR="$(cd "$(dirname "$0")" && pwd)"
 OFFLINE=0; KEEP_BT=0; FONT="12x24"; READONLY=0; UNINSTALL=0; UI="dashboard"
 
@@ -33,6 +33,10 @@ while [ $# -gt 0 ]; do
 done
 
 [ "$(id -u)" = 0 ] || { echo "Run with sudo"; exit 1; }
+# A Pi installed before the rename (MeshTerm): move it to the new names first; the service user and unit keep their old names there
+[ $UNINSTALL = 0 ] && [ -f "$SRC_DIR/migrate-names.sh" ] && /bin/sh "$SRC_DIR/migrate-names.sh"
+if id meshterm >/dev/null 2>&1 && ! id meshhop >/dev/null 2>&1; then SVC_USER=meshterm; fi
+UNIT=/etc/systemd/system/meshhop.service; [ -L "$UNIT" ] && UNIT=$(readlink -f "$UNIT")
 case "$UI" in classic|dashboard) ;; *) echo "--ui must be classic or dashboard"; exit 1 ;; esac
 
 BOOT=/boot/firmware; [ -f $BOOT/config.txt ] || BOOT=/boot
@@ -44,8 +48,8 @@ say() { echo -e "\n\033[1;36m==> $*\033[0m"; }
 # ------------------------------------------------------------- uninstall ---
 if [ $UNINSTALL = 1 ]; then
   say "Removing MeshHop boot setup"
-  systemctl disable --now meshterm.service 2>/dev/null || true
-  rm -f /etc/systemd/system/meshterm.service /etc/sudoers.d/meshterm /etc/udev/rules.d/99-meshradio.rules
+  systemctl disable --now meshhop.service 2>/dev/null || systemctl disable --now meshterm.service 2>/dev/null || true
+  rm -f /etc/systemd/system/meshhop.service /etc/systemd/system/meshterm.service /etc/sudoers.d/meshhop /etc/sudoers.d/meshterm /etc/udev/rules.d/99-meshradio.rules
   systemctl unmask getty@tty1.service || true
   systemctl enable getty@tty1.service
   [ -f $CMDLINE.meshterm-bak ] && cp $CMDLINE.meshterm-bak $CMDLINE
@@ -72,12 +76,12 @@ mkdir -p $APP_DIR $DATA_DIR
 chown -R $SVC_USER:$SVC_USER $DATA_DIR
 
 say "Installing MeshHop + meshcore library"
-install -m 755 "$SRC_DIR/meshterm.py" $APP_DIR/meshterm.py
+install -m 755 "$SRC_DIR/meshhop.py" $APP_DIR/meshhop.py
 install -m 644 "$SRC_DIR/meshdash.py" $APP_DIR/meshdash.py
 install -m 644 "$SRC_DIR/meshlite.py" $APP_DIR/meshlite.py
 install -m 644 "$SRC_DIR/mapdl.py" $APP_DIR/mapdl.py
-install -m 755 "$SRC_DIR/meshterm-launch" $APP_DIR/meshterm-launch
-install -m 755 "$SRC_DIR/meshterm-update" $APP_DIR/meshterm-update
+install -m 755 "$SRC_DIR/meshhop-launch" $APP_DIR/meshhop-launch
+install -m 755 "$SRC_DIR/meshhop-update" $APP_DIR/meshhop-update
 [ -f "$SRC_DIR/mapdata.py" ] && install -m 644 "$SRC_DIR/mapdata.py" $APP_DIR/mapdata.py
 [ -f "$SRC_DIR/webui.py" ] && install -m 644 "$SRC_DIR/webui.py" $APP_DIR/webui.py
 for f in apple-touch-icon.png icon-192.png icon-512.png favicon.png; do [ -f "$SRC_DIR/$f" ] && install -m 644 "$SRC_DIR/$f" $APP_DIR/$f; done
@@ -86,16 +90,16 @@ for f in apple-touch-icon.png icon-192.png icon-512.png favicon.png; do [ -f "$S
 [ -f "$SRC_DIR/report-url" ] && install -m 644 "$SRC_DIR/report-url" $APP_DIR/report-url
 install -m 644 "$SRC_DIR/update-key.pub" $APP_DIR/update-key.pub
 install -m 644 "$SRC_DIR/update-url" $APP_DIR/update-url
-sed -n 's/^VERSION = "\(.*\)"/\1/p' "$SRC_DIR/meshterm.py" > $APP_DIR/VERSION
+sed -n 's/^VERSION = "\(.*\)"/\1/p' "$SRC_DIR/meshhop.py" > $APP_DIR/VERSION
 [ -d $APP_DIR/venv ] || python3 -m venv $APP_DIR/venv
 $APP_DIR/venv/bin/pip install --upgrade pip
 $APP_DIR/venv/bin/pip install --upgrade meshcore
 # let the venv use Debian's pygame (built against the Pi's SDL/GLES)
 SITE=$($APP_DIR/venv/bin/python3 -c 'import site; print(site.getsitepackages()[0])')
 echo /usr/lib/python3/dist-packages > "$SITE/system-dist.pth"
-[ -f /etc/meshterm.conf ] || install -m 644 "$SRC_DIR/meshterm.conf" /etc/meshterm.conf
-grep -q '^[[:space:]]*ui[[:space:]]*=' /etc/meshterm.conf || printf '\n# Interface at boot: dashboard (graphical) or classic (text). /ui in either one switches.\nui = dashboard\n' >> /etc/meshterm.conf
-sed -i "s/^[[:space:]]*ui[[:space:]]*=.*/ui = $UI/" /etc/meshterm.conf
+[ -f /etc/meshhop.conf ] || install -m 644 "$SRC_DIR/meshhop.conf" /etc/meshhop.conf
+grep -q '^[[:space:]]*ui[[:space:]]*=' /etc/meshhop.conf || printf '\n# Interface at boot: dashboard (graphical) or classic (text). /ui in either one switches.\nui = dashboard\n' >> /etc/meshhop.conf
+sed -i "s/^[[:space:]]*ui[[:space:]]*=.*/ui = $UI/" /etc/meshhop.conf
 rm -f $DATA_DIR/ui   # the installer's choice wins over an earlier /ui switch
 
 # ------------------------------------------------------------- udev name ---
@@ -114,7 +118,7 @@ udevadm control --reload-rules && udevadm trigger --subsystem-match=tty || true
 
 # ------------------------------------------------------ service on tty1 ---
 say "Making MeshHop the only thing on screen at boot (tty1)"
-cat > /etc/systemd/system/meshterm.service <<EOF
+cat > "$UNIT" <<EOF
 [Unit]
 Description=MeshHop MeshCore messaging terminal
 After=systemd-user-sessions.service systemd-udev-settle.service
@@ -129,7 +133,7 @@ PAMName=login
 WorkingDirectory=$DATA_DIR
 Environment=TERM=linux LANG=C.UTF-8 LC_ALL=C.UTF-8 PYTHONUNBUFFERED=1 ESCDELAY=25
 Environment=SDL_VIDEODRIVER=kmsdrm SDL_RENDER_DRIVER=opengles2 PYGAME_HIDE_SUPPORT_PROMPT=1
-ExecStart=$APP_DIR/meshterm-launch
+ExecStart=$APP_DIR/meshhop-launch
 StandardInput=tty-force
 StandardOutput=tty
 StandardError=journal
@@ -145,20 +149,20 @@ Nice=-5
 WantedBy=multi-user.target
 EOF
 
-cat > /etc/sudoers.d/meshterm <<EOF
+cat > /etc/sudoers.d/meshhop <<EOF
 $SVC_USER ALL=(root) NOPASSWD: /usr/bin/systemctl poweroff, /usr/bin/systemctl reboot, /usr/bin/systemctl start getty@tty1.service
-$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshterm-update install, $APP_DIR/meshterm-update usb, $APP_DIR/meshterm-update rollback
-$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshterm-update away *
-$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshterm-update screen *
-$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshterm-update wifi *
-$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshterm-update flash *
+$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshhop-update install, $APP_DIR/meshhop-update usb, $APP_DIR/meshhop-update rollback
+$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshhop-update away *
+$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshhop-update screen *
+$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshhop-update wifi *
+$SVC_USER ALL=(root) NOPASSWD: $APP_DIR/meshhop-update flash *
 EOF
-chmod 440 /etc/sudoers.d/meshterm
-visudo -cf /etc/sudoers.d/meshterm
+chmod 440 /etc/sudoers.d/meshhop
+visudo -cf /etc/sudoers.d/meshhop
 
 systemctl daemon-reload
 systemctl disable getty@tty1.service 2>/dev/null || true
-systemctl enable meshterm.service
+systemctl enable "$(basename "$UNIT")"
 systemctl set-default multi-user.target
 
 # --------------------------------------------------------- slim the boot ---
@@ -183,7 +187,7 @@ done
 
 # keep a small log on the SD card so a problem report can show what happened before a freeze or power loss
 mkdir -p /etc/systemd/journald.conf.d /var/log/journal
-printf '[Journal]\nStorage=persistent\nSystemMaxUse=24M\nSyncIntervalSec=30s\n' > /etc/systemd/journald.conf.d/meshterm.conf
+printf '[Journal]\nStorage=persistent\nSystemMaxUse=24M\nSyncIntervalSec=30s\n' > /etc/systemd/journald.conf.d/meshhop.conf
 
 # ----------------------------------------------------------- boot files ---
 say "Quiet, fast boot ($BOOT)"
@@ -226,9 +230,9 @@ cat <<EOF
 Plug the Heltec V4 (MeshCore *Companion Radio USB* firmware) into the Pi and reboot:
     sudo reboot
 The Pi will boot straight into MeshHop on the screen.
-  - Settings:  /etc/meshterm.conf
-  - Log:       $DATA_DIR/meshterm.log
+  - Settings:  /etc/meshhop.conf
+  - Log:       $DATA_DIR/meshhop.log
   - Interface: $UI  (type /ui classic or /ui dashboard to switch; it remembers)
   - Dashboard: F1-F6 screens, mouse works everywhere, F12 saves a screenshot
-  - Classic: F10 > X exits to a normal login; 'sudo systemctl start meshterm' brings it back.
+  - Classic: F10 > X exits to a normal login; 'sudo systemctl start meshhop' brings it back.
 EOF

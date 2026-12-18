@@ -44,11 +44,11 @@ except ImportError:  # pragma: no cover
 
 # ----------------------------------------------------------------- config ---
 
-CONF_PATH = os.environ.get("MESHTERM_CONF", "/etc/meshterm.conf")
+CONF_PATH = os.environ.get("MESHHOP_CONF", "/etc/meshhop.conf")
 DEFAULTS = {
     "port": "auto",            # auto, or e.g. /dev/ttyACM0
     "baud": "115200",
-    "data_dir": "/var/lib/meshterm",
+    "data_dir": "/var/lib/meshhop",
     "sync_time": "auto",       # auto = set radio clock only if Pi clock is NTP-synced; yes; no
     "show_rooms": "no",        # list room servers as DM targets
     "max_len": "140",          # max characters per message
@@ -72,10 +72,10 @@ def load_config():
 
 
 CFG = load_config()
-DATA_DIR = os.environ.get("MESHTERM_DATA", CFG.get("data_dir"))
+DATA_DIR = os.environ.get("MESHHOP_DATA", CFG.get("data_dir"))
 os.makedirs(DATA_DIR, exist_ok=True)
 HIST_PATH = os.path.join(DATA_DIR, "history.jsonl")
-LOG_PATH = os.path.join(DATA_DIR, "meshterm.log")
+LOG_PATH = os.path.join(DATA_DIR, "meshhop.log")
 MAX_LEN = CFG.getint("max_len")
 ADVERT_COOLDOWN = 60  # seconds between flood adverts (keeps the mesh from being spammed)
 

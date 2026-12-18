@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs on testpi: listens for MeshHop problem reports on the ntfy topic, saves each one to
-~/meshterm-reports and copies it to Google Drive (gdrive:MeshTerm/reports).
+~/meshhop-reports and copies it to Google Drive (gdrive:MeshHop/reports).
 
 ntfy.sh keeps messages 12 h and attachments 3 h, so this catches up after short outages.
 """
@@ -12,11 +12,24 @@ import time
 import urllib.request
 
 HOME = os.path.expanduser("~")
-URL = open(os.path.join(HOME, "meshterm", "report-url")).read().strip()
-OUT = os.path.join(HOME, "meshterm-reports")
+# this Pi's old folder names (before the rename) are still used until they've been moved
+DEV = os.path.join(HOME, "meshhop") if os.path.isdir(os.path.join(HOME, "meshhop")) else os.path.join(HOME, "meshterm")
+URL = open(os.path.join(DEV, "report-url")).read().strip()
+OUT = os.path.join(HOME, "meshhop-reports")
+if not os.path.exists(OUT) and os.path.isdir(os.path.join(HOME, "meshterm-reports")):
+    os.rename(os.path.join(HOME, "meshterm-reports"), OUT)      # keeps .last-id
 STATE = os.path.join(OUT, ".last-id")
-ALERT_FILE = os.path.join(HOME, "meshterm", "alert-url")   # ntfy topic the developer's phone subscribes to
+ALERT_FILE = os.path.join(DEV, "alert-url")   # ntfy topic the developer's phone subscribes to
 os.makedirs(OUT, exist_ok=True)
+
+
+def _drive_root():
+    """gdrive:MeshHop, or the old gdrive:MeshTerm until the Drive folder has been renamed."""
+    try:
+        out = subprocess.run(["rclone", "lsf", "--dirs-only", "gdrive:"], capture_output=True, text=True, timeout=60).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        out = []
+    return "gdrive:MeshTerm" if "MeshTerm/" in out and "MeshHop/" not in out else "gdrive:MeshHop"
 
 
 def log(m):
@@ -55,7 +68,7 @@ def handle(ev):
         with open(path, "w") as f:
             f.write(ev.get("message", ""))
     if name.lower().endswith((".jpg", ".png")):          # a screenshot sent with a report: copy it, no extra alert
-        r = subprocess.run(["rclone", "copy", path, "gdrive:MeshTerm/reports", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
+        r = subprocess.run(["rclone", "copy", path, _drive_root() + "/reports", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
                            capture_output=True, text=True, timeout=600)
         log(f"saved screenshot {name}" + ("" if r.returncode == 0 else f" (Drive copy failed: {r.stderr.strip()[-200:]})"))
         return
@@ -67,11 +80,13 @@ def handle(ev):
     who = (ev.get("title") or "").split(" from ", 1)[-1] if " from " in (ev.get("title") or "") else "a MeshHop"
     text = ev.get("message", "") if request else (ev.get("message", "") or "") + "\n(full report saved on testpi)"
     alert(("New feature request from " if request else "Problem report from ") + who, text, request)
-    r = subprocess.run(["rclone", "copy", path, f"gdrive:MeshTerm/{folder}", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
+    r = subprocess.run(["rclone", "copy", path, f"{_drive_root()}/{folder}", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
                        capture_output=True, text=True, timeout=600)
     log(f"saved {name} -> {folder}" + ("" if r.returncode == 0 else f" (Drive copy failed: {r.stderr.strip()[-200:]})"))
     # also a trimmed, scrubbed copy in the private developer repo (best effort; never blocks or fails the report)
-    tool = os.path.join(HOME, "sdrterm", "tools", "report-to-git.py")
+    tool = os.path.join(HOME, "bandwagon", "tools", "report-to-git.py")
+    if not os.path.exists(tool):
+        tool = os.path.join(HOME, "sdrterm", "tools", "report-to-git.py")      # clone folder before the rename
     if os.path.exists(tool):
         try:
             g = subprocess.run([sys.executable, tool, "--kind", folder, path], capture_output=True, text=True, timeout=300)

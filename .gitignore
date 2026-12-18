@@ -23,6 +23,6 @@ Python
 # never commit signing keys or logins
 *.pem
 *.key
-.meshterm-signing/
+.meshhop-signing/
 'meshcore'
 package

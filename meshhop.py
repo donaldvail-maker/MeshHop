@@ -63,8 +63,8 @@ import time
 import traceback
 from collections import deque
 
-VERSION = "1.8.185"
-UPDATER = "/opt/meshterm/meshterm-update"
+VERSION = "1.8.186"
+UPDATER = "/opt/meshhop/meshhop-update"
 
 
 def installed_version():
@@ -84,7 +84,7 @@ except ImportError:  # pragma: no cover
 
 # ----------------------------------------------------------------- config ---
 
-CONF_PATH = os.environ.get("MESHTERM_CONF", "/etc/meshterm.conf")
+CONF_PATH = os.environ.get("MESHHOP_CONF", "/etc/meshhop.conf")
 DEFAULTS = {
     "port": "auto",            # auto, or e.g. /dev/ttyACM0
     "baud": "115200",
@@ -92,7 +92,7 @@ DEFAULTS = {
     "bridge_port": "5000",
     "remote_api": "off",       # the phone app's WebSocket endpoint (no web pages); see remoteapi.py
     "remote_port": "8765",
-    "data_dir": "/var/lib/meshterm",
+    "data_dir": "/var/lib/meshhop",
     "sync_time": "auto",       # auto = set radio clock only if Pi clock is NTP-synced; yes; no
     "show_rooms": "no",        # list room servers as DM targets
     "max_len": "140",          # max characters per message
@@ -105,7 +105,7 @@ DEFAULTS = {
     "radio_preset": "usa",     # usa, or custom "freq,bw,sf,cr" (e.g. 910.525,62.5,7,5), or "leave"
 }
 
-LAUNCHER = bool(os.environ.get("SDRTERM_LAUNCHER"))        # started by the SDRTerm launcher, not by systemd
+LAUNCHER = bool(os.environ.get("BANDWAGON_LAUNCHER"))        # started by the BandWagon launcher, not by systemd
 
 RADIO_PRESETS = {               # MeshCore regional presets: (MHz, kHz, SF, CR)
     "usa": (910.525, 62.5, 7, 5),   # USA/Canada (Recommended)
@@ -117,14 +117,14 @@ def load_config():
     cp.read_dict({"meshterm": DEFAULTS})
     cp.read(CONF_PATH)
     # settings changed from the dashboard live in the data folder (the service user can't
-    # write /etc) and take priority over /etc/meshterm.conf
-    data = os.environ.get("MESHTERM_DATA", cp["meshterm"].get("data_dir"))
+    # write /etc) and take priority over /etc/meshhop.conf
+    data = os.environ.get("MESHHOP_DATA", cp["meshterm"].get("data_dir"))
     cp.read(os.path.join(data, "settings.conf"))
     return cp["meshterm"]
 
 
 CFG = load_config()
-DATA_DIR = os.environ.get("MESHTERM_DATA", CFG.get("data_dir"))
+DATA_DIR = os.environ.get("MESHHOP_DATA", CFG.get("data_dir"))
 os.makedirs(DATA_DIR, exist_ok=True)
 OVERRIDE_PATH = os.path.join(DATA_DIR, "settings.conf")
 BANDWIDTHS = [7.8, 10.4, 15.6, 20.8, 31.25, 41.7, 62.5, 125.0, 250.0, 500.0]
@@ -195,7 +195,7 @@ def local_clock_text(txt):
 
 
 def hm(t=None, short=False):
-    """A time of day as 9:45 PM (or 21:45 when clock = 24 in meshterm.conf).
+    """A time of day as 9:45 PM (or 21:45 when clock = 24 in meshhop.conf).
     t: a timestamp, a datetime or None (now). short: 9:45p - for narrow columns."""
     import datetime as _dt
     if t is None:
@@ -324,7 +324,7 @@ def save_override(values):
         dlog("setting: %s=%s" % (k, "(hidden)" if any(x in k.lower() for x in _SECRET_KEYS) else str(v)[:80]))
     tmp = OVERRIDE_PATH + ".tmp"
     with open(tmp, "w") as f:
-        f.write("# Written by MeshHop when you change settings on screen. Delete to go back to /etc/meshterm.conf\n")
+        f.write("# Written by MeshHop when you change settings on screen. Delete to go back to /etc/meshhop.conf\n")
         cp.write(f)
     os.replace(tmp, OVERRIDE_PATH)
 
@@ -351,7 +351,7 @@ LOGINS_PATH = os.path.join(DATA_DIR, "logins.json")         # remembered repeate
 LATE_ACK_SECS = 300            # keep listening this long for an ACK after the last try
 WAIT_MAX_SECS = 24 * 3600      # give up on a waiting message after a day
 WAIT_MAX_RESENDS = 6
-LOG_PATH = os.path.join(DATA_DIR, "meshterm.log")
+LOG_PATH = os.path.join(DATA_DIR, "meshhop.log")
 MAX_LEN = CFG.getint("max_len")
 MAX_PARTS = 4                      # longer messages are split into up to this many messages
 
@@ -428,7 +428,7 @@ ADVERT_COOLDOWN = 60  # seconds between flood adverts (keeps the mesh from being
 # diagnosed from a problem report without another round trip.
 _LOG_BUF = []
 _LOG_FLUSHED = 0.0
-LOG_MAX = 2 * 1024 * 1024          # the log is rotated to meshterm.log.1 above this size (about 4 MB in total)
+LOG_MAX = 2 * 1024 * 1024          # the log is rotated to meshhop.log.1 above this size (about 4 MB in total)
 _SECRET_KEYS = ("pass", "pwd", "secret", "token", "key", "psk")
 
 
@@ -888,7 +888,7 @@ class App:
         if not self._crash_checked:
             self._crash_checked = True
             self.crash_watch()
-        if self._web_task is None and os.environ.get("MESHTERM_NO_WEB"):
+        if self._web_task is None and os.environ.get("MESHHOP_NO_WEB"):
             self._web_task = False
         if self._web_task is None:
             try:
@@ -3514,8 +3514,8 @@ class App:
                         with open(f"/proc/{pid}/cmdline", "rb") as f:
                             args = [a.decode("utf-8", "replace") for a in f.read().split(b"\0") if a]
                         joined = " ".join(args).lower()
-                        if "meshterm" in joined or "meshdash" in joined:
-                            nm = "meshterm"
+                        if "meshhop" in joined or "meshterm" in joined or "meshdash" in joined:
+                            nm = "meshhop"
                         else:
                             scripts = [os.path.basename(a) for a in args[1:] if not a.startswith("-")]
                             nm = (scripts[0].rsplit(".", 1)[0] if scripts else comm)

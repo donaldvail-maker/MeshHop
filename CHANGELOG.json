@@ -1,5 +1,14 @@
 [
  {
+  "version": "1.8.186",
+  "date": "2026-12-18",
+  "notes": "Internal names are now MeshHop (files, folders, service)",
+  "details": [
+   "Program files, the install folder, the data folder and the settings file now use the MeshHop name. The first update moves everything over by itself and leaves the old names working. Messages, contacts, settings and maps are untouched.",
+   "Going back to the previous version is not available right after this update."
+  ]
+ },
+ {
   "version": "1.8.185",
   "date": "2026-12-17",
   "notes": "Sidebar logo says MH with a hop arc",
