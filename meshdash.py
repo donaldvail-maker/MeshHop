@@ -766,8 +766,6 @@ class Dash:
                 self.scr = pygame.display.set_mode((0, 0), pygame.FULLSCREEN)
             self.W, self.H = self.scr.get_size()
         pygame.display.set_caption("MeshHop")
-        import vncsrv
-        self.vnc = vncsrv.VncHost(core, pygame, dlog, (self.W, self.H))     # screen sharing for VNC viewers (settings vnc = on)
         pygame.mouse.set_visible(True)
         pygame.key.set_repeat()          # no pygame key repeat: it floods letters when a frame is slow (see key_tick)
         self._text_budget, self._held, self._loop_t = 0, None, time.monotonic()
