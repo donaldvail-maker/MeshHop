@@ -88,7 +88,7 @@ ln -sf "/usr/share/zoneinfo/$TZONE" "$MNT/etc/localtime"
 echo "$TZONE" > "$MNT/etc/timezone"
 mkdir -p "$MNT/var/lib/meshterm/tiles"
 chroot "$MNT" chown -R meshterm:meshterm /var/lib/meshterm
-cp "$SRC_DIR/README.md" "$MNT/boot/firmware/MESHTERM-README.md"
+cp "$SRC_DIR/README.md" "$MNT/boot/firmware/MESHHOP-README.md"
 
 # ---------------------------------------------------------------- tidy up ---
 say "Cleaning up"

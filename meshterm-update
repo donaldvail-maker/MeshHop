@@ -334,6 +334,30 @@ def web_port():
         return 8080
 
 
+def web_enabled():
+    """Funnel only makes sense when the web page is on (MeshHop Lite has none, so it stays private on the tailnet)."""
+    cp = configparser.ConfigParser()
+    cp.read([CONF, os.path.join(DATA_DIR, "settings.conf")])
+    return cp.get("meshterm", "web_enabled", fallback="no").strip().lower() in ("yes", "on", "true", "1")
+
+
+def _cfgget(key, default):
+    cp = configparser.ConfigParser()
+    cp.read([CONF, os.path.join(DATA_DIR, "settings.conf")])
+    return cp.get("meshterm", key, fallback=default).strip()
+
+
+def remote_enabled():
+    return _cfgget("remote_api", "off").lower() in ("on", "yes", "true", "1")
+
+
+def remote_port():
+    try:
+        return int(_cfgget("remote_port", "8765") or 8765)
+    except ValueError:
+        return 8765
+
+
 def away_state():
     ts = ts_bin()
     if not ts:
@@ -392,7 +416,7 @@ def away(sub):
                 st = away_state()
                 if st.get("auth_url") or st.get("state") == "Running":
                     break
-        if st.get("state") == "Running" and not st.get("public"):
+        if st.get("state") == "Running" and not st.get("public") and web_enabled():
             # Funnel: a public https://<name>.ts.net address, so any phone browser works with no app.
             # Needs Funnel allowed on the tailnet; if not, Tailscale answers with a link to allow it.
             txt = ""
@@ -411,6 +435,18 @@ def away(sub):
                 st["enable_url"] = m.group(0) if m else ""
                 st["error"] = ("Allow Funnel for this Pi in Tailscale (open the link), then press Turn on again"
                                if m else ("Couldn't make the public address: " + txt.strip()[-160:]) if txt.strip() else "")
+        return out(ok=True, **st)
+    if sub == "refunnel":
+        # public https address for whichever of the web page or the phone-app endpoint is switched on (the web page wins)
+        subprocess.run([ts, "serve", "reset"], capture_output=True, timeout=15)
+        port = web_port() if web_enabled() else remote_port() if remote_enabled() else 0
+        if port and away_state().get("state") == "Running":
+            try:
+                subprocess.run([ts, "funnel", "--bg", "--yes", str(port)], capture_output=True, text=True, timeout=25)
+            except subprocess.TimeoutExpired:
+                subprocess.run([ts, "serve", "reset"], capture_output=True, timeout=15)
+        st = away_state()
+        st["remote_port"] = remote_port()
         return out(ok=True, **st)
     if sub == "down":
         subprocess.run([ts, "serve", "reset"], capture_output=True, timeout=15)

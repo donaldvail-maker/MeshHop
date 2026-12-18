@@ -123,8 +123,6 @@ class Lite:
         pygame.key.set_repeat()           # no pygame auto-repeat: on a slow Pi it multiplies letters
         pygame.key.start_text_input()
         self.scr = pygame.Surface((W, H)).convert()
-        import vncsrv
-        self.vnc = vncsrv.VncHost(core, pygame, dlog, (W, H))     # screen sharing for VNC viewers (settings vnc = on)
         fp = next((p for p in ("/usr/share/fonts/truetype/dejavu/DejaVuSansMono-Bold.ttf",
                                "/usr/share/fonts/truetype/liberation/LiberationMono-Bold.ttf",
                                "/usr/share/fonts/truetype/freefont/FreeMonoBold.ttf") if os.path.exists(p)), None)
@@ -334,10 +332,61 @@ class Lite:
         if self.modal:
             self.draw_modal()
         self.pump("statusbar+modal")
+        self.draw_bridge()
         self.win.blit(self.scr, (0, 0))
         self.pump("blit")
         pygame.display.flip()
         self.pump("flip")
+
+    def red_mode(self):
+        """"bridge" while the Companion bridge is on, "remote" while a phone app is logged in through the remote API."""
+        if self.e.bridge_on():
+            return "bridge"
+        rm = getattr(self.e, "remote", None)
+        return "remote" if rm is not None and rm.active else ""
+
+    def draw_bridge(self):
+        """While the Companion bridge is on, MeshHop and the other app can't share the radio: a soft glowing red frame round
+        the screen and a label in the middle that slowly fades in and out tell everyone at the screen that it is in use."""
+        mode = self.red_mode()
+        if not mode:
+            return
+        W, H = self.scr.get_size()
+        t = time.time()
+        pulse = 0.5 + 0.5 * math.sin(t * 1.6)                        # slow breathing, about 4 s a cycle
+        n = 36
+        glow = pygame.Surface((W, H), pygame.SRCALPHA)
+        for i in range(n):                                          # strong at the edge, fading smoothly inward
+            a = int((70 + 150 * pulse) * (1 - i / n) ** 2.2)
+            pygame.draw.rect(glow, (255, 30, 30, max(0, min(255, a))), (i, i, W - 2 * i, H - 2 * i), 1)
+        self.scr.blit(glow, (0, 0))
+        peer = getattr(self.e, "bridge_peer", "")
+        if mode == "remote":
+            who = ", ".join(sorted(set(self.e.remote.active.values()))) or "a phone"
+            l1 = "PHONE APP CONNECTED"
+            l2 = "Remote session: %s" % who
+            l3 = "MeshHop keeps running - please don't change settings on this screen"
+        else:
+            l1 = "COMPANION BRIDGE IN USE"
+            l2 = ("App connected: " + peer) if peer else "Waiting for an app to connect"
+            l3 = "MeshHop chat is paused - turn the bridge off on the System screen to use it"
+        cw = self.cw
+        w = max(len(l1) * 2, len(l2), len(l3)) * cw + 60
+        h = 112
+        tmp = pygame.Surface((w, h), pygame.SRCALPHA)
+        pygame.draw.rect(tmp, (90, 0, 0, 255), (0, 0, w, h), border_radius=14)      # solid middle
+        bc = (int(110 + 145 * pulse), int(25 + 45 * pulse), int(25 + 45 * pulse))      # only the border breathes
+        pygame.draw.rect(tmp, bc, (0, 0, w, h), 4, border_radius=14)
+        big = pygame.Surface((len(l1) * cw, 20), pygame.SRCALPHA)
+        keep = self.scr
+        self.scr = big
+        self.t(0, 0, l1, (255, 235, 235))
+        self.scr = keep
+        big = pygame.transform.scale(big, (big.get_width() * 2, big.get_height() * 2))
+        tmp.blit(big, ((w - big.get_width()) // 2, 8))
+        tmp.blit(self.f.render(l2, False, (255, 220, 220)), ((w - len(l2) * cw) // 2, 58))
+        tmp.blit(self.f.render(l3, False, (255, 190, 190)), ((w - len(l3) * cw) // 2, 80))
+        self.scr.blit(tmp, ((W - w) // 2, (H - h) // 2))
 
     # ---- report / request dialogs
     def open_modal(self, kind):
@@ -516,7 +565,13 @@ class Lite:
             self.scr.blit(img, (r.x + (r.w - img.get_width()) // 2, r.y + 40))
         else:
             self.t(r.x + 20, r.y + 200, "QR code library not installed", RED)
-        self.t(r.x + 16, r.y + 534, "Phone: MeshCore app > Add Contact > Scan QR Code", BLACK, r.w - 32)
+        tt = q["title"]
+        cap = ("Phone: open the MeshHop app > add a Pi > scan this code" if tt.startswith("Pair the MeshHop") else
+               "Phone: scan this code with the camera, then sign in" if tt.startswith("Sign in") else
+               "Phone: MeshCore app > Add Contact > Scan QR Code")
+        self.t(r.x + 16, r.y + 534, cap, BLACK, r.w - 32)
+        if q.get("note"):
+            self.t(r.x + 16, r.y + 560, q["note"], BLACK, r.w - 32)
         self.button((r.right - 150, r.bottom - 50, 130, 38), "Close", ("qrclose",))
 
     def my_pos(self):
@@ -1409,13 +1464,39 @@ class Lite:
         self.button((b.x + 276, y - 52, 250, 40), "Request a feature", ("request",))
         af = str(core.CFG.get("auto_fav", "yes")).lower() not in ("no", "off", "0", "false")
         self.button((b.x + 16, y - 104, 250, 40), "Auto-favorite: %s" % ("On" if af else "Off"), ("autofav",))
-        vn = str(core.CFG.get("vnc", "off")).lower() in ("on", "yes", "true", "1")
-        self.button((b.x + 276, y - 104, 250, 40), "Screen share: %s" % ("On" if vn else "Off"), ("vnc",))
-        if vn:
-            ip = (e.pi or {}).get("ip") or "-"
-            self.t(b.x + 16, y - 150, "VNC viewer address: %s:%s   password: %s" % (ip, core.CFG.get("vnc_port", 5900), str(core.CFG.get("vnc_password", ""))[:8]), BLACK, b.w - 32)
         self.button((b.x + 276, y - 104, 250, 40), "Power: %s" % ("USB only" if self.usb_only() else "Battery"), ("usb",))
-        self.button((b.x + 16, y - 104, 250, 40), "Look: %s" % LOOK_NAMES[LOOK], ("look",))
+        self.button((b.x + 536, y - 104, 250, 40), "Look: %s" % LOOK_NAMES[LOOK], ("look",))
+        aw = e.away if isinstance(getattr(e, "away", None), dict) else {}
+        if not e.away_busy and time.time() - getattr(e, "away_t", 0) > 6:
+            e.away_t = time.time()
+            self.spawn(e.away_cmd("status"))
+        if e.away_busy:
+            tl, tn = "Tailscale: working", e.away_msg or "Working on it..."
+        elif not aw.get("installed"):
+            tl, tn = "Tailscale: Set up", "Remote access over Tailscale is not set up on this Pi."
+        elif aw.get("state") == "Running":
+            tl, tn = "Tailscale: On", "Tailscale: %s  (%s)  - SSH, companion 5000 reachable from your tailnet" % ((aw.get("ips") or ["-"])[0], (aw.get("dns") or "").split(".")[0] or "-")
+        elif aw.get("auth_url"):
+            tl, tn = "Tailscale: Sign in", "Tap Tailscale to show a sign-in QR code, scan it with your phone."
+        else:
+            tl, tn = "Tailscale: Off", "Tailscale is installed but turned off."
+        self.button((b.x + 536, y - 156, 250, 40), tl, ("tailscale",))
+        self.t(b.x + 16, b.y + 172, tn, BLACK, b.w - 32)
+        ro = str(core.CFG.get("remote_api", "off")).lower() in ("on", "yes", "true", "1")
+        rm = getattr(e, "remote", None)
+        self.button((b.x + 796, y - 156, 250, 40), "Phone app: %s" % ("On" if ro else "Off"), ("remoteapi",))
+        if ro:
+            self.button((b.x + 796, y - 104, 250, 40), "Pair phone (QR)", ("remotepair",))
+            self.button((b.x + 796, y - 52, 250, 40), "Pair read-only", ("remotepairro",))
+            npd = len(rm.paired()) if rm else 0
+            if npd:
+                self.button((b.x + 796, y - 208, 250, 40), "Forget %d app%s" % (npd, "" if npd == 1 else "s"), ("remoteforget",), col=RED)
+            host = ((aw.get("dns") or "") if aw.get("state") == "Running" and aw.get("public") else "") or "%s:%s" % ((e.pi or {}).get("ip") or "-", core.CFG.get("remote_port", 8765))
+            self.t(b.x + 16, b.y + 250, "Phone app: %s   %d paired%s" % (host, npd, ("   (%s)" % rm.error) if rm and rm.error else ""), BLACK, b.w - 32)
+        bo = e.bridge_on()
+        self.button((b.x + 16, y - 156, 250, 40), "Companion bridge: %s" % ("On" if bo else "Off"), ("bridge",))
+        if bo:
+            self.t(b.x + 16, b.y + 224, "Apps: connect by IP to %s port %s%s. MeshHop chat is paused." % ((e.pi or {}).get("ip") or "-", core.CFG.get("bridge_port", 5000), ("  (connected: %s)" % e.bridge_peer) if getattr(e, "bridge_peer", "") else ""), BLACK, b.w - 32)
 
     # ---- input
     # ---- input
@@ -1515,13 +1596,48 @@ class Lite:
             allv = str(core.CFG.get("map_names", "few")).lower() == "all"
             core.save_override({"map_names": "few" if allv else "all"})
             e.set_status("Map names: " + ("few (favourites)" if allv else "all, spaced with lines"))
-        elif k == "vnc":
-            on = str(core.CFG.get("vnc", "off")).lower() in ("on", "yes", "true", "1")
-            if not on:
-                self.vnc.password()                       # makes one if none is set
-            core.save_override({"vnc": "off" if on else "on"})
-            e.set_status("Screen sharing " + ("off" if on else "on: connect a VNC viewer to this Pi's address, port 5900"))
-            self.vnc.check_t = 0
+        elif k == "remoteapi":
+            on = str(core.CFG.get("remote_api", "off")).lower() in ("on", "yes", "true", "1")
+            core.save_override({"remote_api": "off" if on else "on"})
+            aw = e.away if isinstance(getattr(e, "away", None), dict) else {}
+            if aw.get("state") == "Running":
+                self.spawn(e.away_cmd("refunnel"))
+            e.set_status("Phone app " + ("off" if on else "on: tap Pair phone, scan the QR in the MeshHop app"))
+        elif k in ("remotepair", "remotepairro"):
+            rm = getattr(e, "remote", None)
+            if rm:
+                ro = k == "remotepairro"
+                aw = e.away if isinstance(getattr(e, "away", None), dict) else {}
+                ip = (e.pi or {}).get("ip") or ""
+                port = core.CFG.get("remote_port", 8765)
+                host = (aw.get("dns") or "") if aw.get("state") == "Running" and aw.get("public") else ""
+                code = rm.new_pair_code("read" if ro else "full")
+                url = "meshterm://pair?code=%s&lan=%s:%s" % (code, ip, port) + ("&host=" + host if host else "")
+                self.qrov = {"title": "Pair the MeshHop app%s (valid 10 min)" % (" - READ ONLY" if ro else ""), "url": url,
+                             "note": "Code: %s   (%s)" % (code, "read-only" if ro else "full access")}
+        elif k == "remoteforget":
+            rm = getattr(e, "remote", None)
+            if rm:
+                rm.forget_all()
+                e.set_status("All paired phone apps forgotten")
+        elif k == "tailscale":
+            aw = e.away if isinstance(getattr(e, "away", None), dict) else {}
+            if e.away_busy:
+                pass
+            elif not aw.get("installed"):
+                self.spawn(e.away_setup())
+                e.set_status("Setting up Tailscale (a minute or two)")
+            elif aw.get("state") == "Running":
+                self.spawn(e.away_cmd("down"))
+            elif aw.get("auth_url"):
+                self.qrov = {"title": "Sign in to Tailscale", "url": aw["auth_url"]}
+            else:
+                self.spawn(e.away_cmd("up"))
+                e.set_status("Turning Tailscale on")
+        elif k == "bridge":
+            on = e.bridge_on()
+            core.save_override({"bridge": "off" if on else "on"})
+            e.set_status("Companion bridge " + ("off" if on else "on: MeshHop chat pauses while other apps use the radio"))
         elif k == "mapclose":
             self.minfo = None
         elif k == "qrnode2":
@@ -1896,9 +2012,11 @@ class Lite:
             for ev in pygame.event.get():
                 self.handle(ev)
             self.key_tick()
-            self.vnc.tick(self.scr)
             now = time.time()
             mn = time.strftime("%M")
+            if self.red_mode() and now - getattr(self, "_bridge_t", 0) >= 0.1:     # keeps the red frame pulsing and its label moving
+                self._bridge_t = now
+                self.dirty = True
             if self.tab == 0 and mn != self.last_min:           # the clock tile
                 self.dirty = True
             self.last_min = mn

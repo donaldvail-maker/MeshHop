@@ -10,7 +10,7 @@ PENDING=$DATA/update-pending
 # Fewer malloc arenas and prompt return of freed memory: the app has several threads, and by default each grows its own pool.
 export MALLOC_ARENA_MAX=2 MALLOC_TRIM_THRESHOLD_=131072
 export PYTHONPYCACHEPREFIX="$DATA/pycache"
-"$PY" -m compileall -q /opt/meshterm/meshterm.py /opt/meshterm/meshlite.py /opt/meshterm/meshdash.py /opt/meshterm/webui.py \
+"$PY" -m compileall -q /opt/meshterm/meshterm.py /opt/meshterm/meshlite.py /opt/meshterm/meshdash.py /opt/meshterm/webui.py /opt/meshterm/remoteapi.py \
     /opt/meshterm/mapdata.py /opt/meshterm/mapdl.py /opt/meshterm/bugreport.py >/dev/null 2>&1
 log() { echo "$(date '+%Y-%m-%d %H:%M:%S') $*" >> "$DATA/meshterm.log"; }
 

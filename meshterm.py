@@ -63,7 +63,7 @@ import time
 import traceback
 from collections import deque
 
-VERSION = "1.8.179"
+VERSION = "1.8.185"
 UPDATER = "/opt/meshterm/meshterm-update"
 
 
@@ -88,6 +88,10 @@ CONF_PATH = os.environ.get("MESHTERM_CONF", "/etc/meshterm.conf")
 DEFAULTS = {
     "port": "auto",            # auto, or e.g. /dev/ttyACM0
     "baud": "115200",
+    "bridge": "off",           # Lite: Companion bridge (the radio's USB port shared over Wi-Fi/TCP for other MeshCore apps)
+    "bridge_port": "5000",
+    "remote_api": "off",       # the phone app's WebSocket endpoint (no web pages); see remoteapi.py
+    "remote_port": "8765",
     "data_dir": "/var/lib/meshterm",
     "sync_time": "auto",       # auto = set radio clock only if Pi clock is NTP-synced; yes; no
     "show_rooms": "no",        # list room servers as DM targets
@@ -894,10 +898,21 @@ class App:
             except Exception:
                 log("remote access unavailable:\n" + traceback.format_exc())
                 self._web_task = False
+        if getattr(self, "_remote_task", None) is None:
+            try:
+                import remoteapi
+                self.remote = remoteapi.RemoteAPI(self, sys.modules[__name__])
+                self._remote_task = asyncio.create_task(self.remote.loop())
+            except Exception:
+                log("remote app API unavailable:\n" + traceback.format_exc())
+                self._remote_task = False
         while True:
             while getattr(self, "flash_hold", False):          # a firmware flash owns the serial port
                 self.connected = False
                 await asyncio.sleep(1)
+            if self.bridge_on():
+                await self.run_bridge()
+                continue
             port = self.find_port()
             if not port:
                 self.connected = False
@@ -965,11 +980,118 @@ class App:
             self.set_status("Radio disconnected - reconnecting")
             await asyncio.sleep(2)
 
+    def bridge_on(self):
+        return str(CFG.get("bridge", "off")).strip().lower() in ("on", "yes", "true", "1")
+
+    async def run_bridge(self):
+        """Companion bridge: MeshHop lets go of the radio and shares its USB port as a TCP companion, so any MeshCore app
+        with an IP/TCP connection can use it. Companion frames are identical over USB and TCP, so bytes pass straight through.
+        One app at a time (a new connection replaces the old one)."""
+        import serial_asyncio_fast as sa
+        self.connected = False
+        self.mc = None
+        port = self.find_port()
+        if not port:
+            self.set_status("Companion bridge: no radio found - plug it in")
+            await asyncio.sleep(3)
+            return
+        tcp = CFG.getint("bridge_port", 5000)
+        clients = []
+        server = None
+        try:
+            sr, sw = await asyncio.wait_for(sa.open_serial_connection(url=port, baudrate=CFG.getint("baud")), timeout=15)
+        except Exception as e:
+            dlog(f"bridge: cannot open {port}: {e!r}")
+            self.set_status("Companion bridge: cannot open the radio port. Retrying")
+            await asyncio.sleep(4)
+            return
+        radio_up = True
+
+        async def from_radio():
+            nonlocal radio_up
+            try:
+                while True:
+                    d = await sr.read(1024)
+                    if not d:
+                        break
+                    for w in list(clients):
+                        try:
+                            w.write(d)
+                        except Exception:
+                            pass
+            except Exception as e:
+                dlog(f"bridge: radio read ended: {e!r}")
+            radio_up = False
+
+        async def on_client(r, w):
+            for old in list(clients):               # one app at a time: the newest replaces the old one
+                try:
+                    old.close()
+                except Exception:
+                    pass
+            clients[:] = [w]
+            peer = w.get_extra_info("peername")
+            dlog(f"bridge: app connected from {peer}")
+            self.bridge_peer = str(peer[0]) if peer else "?"
+            self.dirty = True
+            try:
+                while True:
+                    d = await r.read(1024)
+                    if not d:
+                        break
+                    sw.write(d)
+            except Exception as e:
+                dlog(f"bridge: app link ended: {e!r}")
+            finally:
+                if w in clients:
+                    clients.remove(w)
+                    self.bridge_peer = ""
+                try:
+                    w.close()
+                except Exception:
+                    pass
+                dlog(f"bridge: app disconnected {peer}")
+                self.dirty = True
+
+        self.bridge_peer = ""
+        pump = asyncio.create_task(from_radio())
+        try:
+            server = await asyncio.start_server(on_client, "0.0.0.0", tcp)
+            ip = (getattr(self, "pi", None) or {}).get("ip") or "this Pi's address"
+            self.set_status(f"Companion bridge on: connect an app to {ip} port {tcp}")
+            dlog(f"bridge: serving {port} on TCP {tcp}")
+            while self.bridge_on() and radio_up and os.path.exists(port):
+                await asyncio.sleep(1)
+        except Exception as e:
+            dlog(f"bridge: error {e!r}")
+            self.set_status(f"Companion bridge problem: {e}")
+            await asyncio.sleep(3)
+        finally:
+            pump.cancel()
+            for w in list(clients):
+                try:
+                    w.close()
+                except Exception:
+                    pass
+            if server:
+                server.close()
+            try:
+                sw.close()
+            except Exception:
+                pass
+            await asyncio.sleep(1)
+        dlog("bridge: stopped")
+        self.bridge_peer = ""
+        if not self.bridge_on():
+            self.set_status("Companion bridge off - reconnecting to the radio")
+
     async def watchdog(self, lost):
         """Return when the radio is gone (unplugged, crashed or silent)."""
         misses = 0
         n = 0
         while not lost.is_set():
+            if self.bridge_on():
+                return
             try:
                 await asyncio.wait_for(lost.wait(), timeout=5)
                 return
@@ -1384,7 +1506,6 @@ class App:
         "Type a command, with or without the leading /.  Up/Down recalls earlier ones.",
         "/join #name | /leave | /channels      channels",
         "/autofav on|off      add people you message to favorites",
-        "/vnc on|off          share this screen with a VNC viewer (LAN only, password)",
         "/name New Name | /location lat,lon    this node",
         "/find words [user:x] [channel:n]      search every chat",
         "/blaster on|off  /outpost on|off      RF Blaster, listen-only mode",
@@ -1491,18 +1612,6 @@ class App:
         cmd, args = parts[0].lower(), parts[1:]
         if cmd in ("/help", "/?"):
             self.modal = "help"
-        elif cmd == "/vnc":
-            a = args[0].lower() if args else ""
-            if a in ("on", "off"):
-                save_override({"vnc": a})
-                if a == "on" and not str(CFG.get("vnc_password", "")).strip():
-                    import secrets as _sec
-                    save_override({"vnc_password": _sec.token_urlsafe(8).replace("-", "x").replace("_", "y")[:8]})
-            elif a in ("password", "pass") and len(args) >= 2:
-                save_override({"vnc_password": args[1][:8]})
-            on = str(CFG.get("vnc", "off")).lower() in ("on", "yes", "true", "1")
-            self.set_status("Screen sharing (VNC) " + (f"ON: {(self.pi or {}).get('ip') or 'this Pi'}:{CFG.get('vnc_port', 5900)}  password {str(CFG.get('vnc_password', ''))[:8]}"
-                                                      if on else "OFF") + "   (/vnc on | off | password XXXXXXXX)")
         elif cmd == "/autofav":
             a = args[0].lower() if args else ""
             if a in ("on", "off"):

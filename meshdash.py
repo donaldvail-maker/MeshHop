@@ -1336,7 +1336,10 @@ class Dash:
             s.fill(SHADE)
             pygame.draw.line(s, (*PURPLE, 120), (w - 1, 0), (w - 1, self.H), 1)
             self.scr.blit(s, (0, 0))
-        self.text("MT", (w // 2, self.S(34)), "title", CYAN, "center")
+        self.text("MH", (w // 2, self.S(42)), "title", CYAN, "center")
+        hx, hy, hr = w // 2, self.S(22), self.S(22)          # hop arc over the logo: three dots, like the app icon
+        for i, (dx, dy, col) in enumerate(((-1, 0, GREEN), (0, -0.6, AMBER), (1, 0, CYAN))):
+            pygame.draw.circle(self.scr, col, (int(hx + dx * hr * 0.8), int(hy + dy * hr * 0.6)), max(3, self.S(3)))
         y = self.S(110)
         unread = sum(c.unread for c in self.e.convs.values())
         mp = self.mouse_pos()
@@ -2989,6 +2992,15 @@ class Dash:
         sec("Network")
         tog("Remote access", "Share this screen with a phone or browser" + ("  (needs offline mode off)" if off else ""),
             e.web_status()["on"], ("web",), not off)
+        ron = str(CFG.get("remote_api", "off")).lower() in ("on", "yes", "true", "1")
+        rm = getattr(e, "remote", None)
+        tog("Phone app", "Lets the MeshHop phone app connect from anywhere (no web pages)" + ("  (needs offline mode off)" if off else ""),
+            ron, ("remoteapi",), not off)
+        if ron:
+            go("Pair phone (QR)", "Shows a code for the MeshHop phone app to scan (valid 10 minutes)", ("remotepair",))
+            go("Pair read-only (QR)", "Same, but the phone can only look: no sending or changes", ("remotepair", "read"))
+            npd = len(rm.paired()) if rm else 0
+            go("Forget paired phones", "%d paired. Each must pair again" % npd, ("remoteforget",))
         tog("Offline mode", "Stops updates, reports and online maps", off, ("offline",))
         tog("Auto-update", "Installs a new version after a 3 minute countdown", self.auto_update_on(), ("autoupd",), not off)
         go("Radio firmware", e.fw_line() + ". Tap to check now", ("fw",))
@@ -5792,6 +5804,28 @@ class Dash:
         self.button((r.right - S(300), r.bottom - S(100), S(268), S(70)), "Close" if sh.get("from_chat") else "Back",
                     ("sheet_close",) if sh.get("from_chat") else ("node_pending" if sh.get("pending") else "node", ct), DIM)
 
+    def draw_sheet_pairqr(self, sh):
+        """A one-time code for the MeshHop phone app (valid 10 minutes)."""
+        S = self.S
+        r = self.sheet_frame(1240, 760, MAGENTA, "Pair the MeshHop phone app" + (" - READ ONLY" if sh.get("ro") else ""),
+                             "scan this code once; it expires in 10 minutes")
+        qs = self.qr_surface(sh["url"], S(520))
+        qx = r.x + S(40)
+        if qs:
+            self.scr.blit(qs, (qx, r.y + S(110)))
+        tx = qx + (qs.get_width() + S(40) if qs else 0)
+        y = r.y + S(116)
+        for ln in ("In the MeshHop app:", "add a Pi, then scan this code with the camera.", "",
+                   "Once paired the phone can chat through this Pi from home or away.",
+                   "Forget paired phones in Settings undoes it."):
+            bold = ln.endswith(":")
+            for part in self.wrap(ln, "bodyb" if bold else "body", r.right - tx - S(40)) or [""]:
+                self.text(part, (tx, y), "bodyb" if bold else "body", CYAN if bold else TEXT)
+                y += S(36)
+        self.text("Code: %s  (%s)" % (sh.get("code", ""), "read-only" if sh.get("ro") else "full access"),
+                  (tx, r.bottom - S(180)), "bodyb", AMBER)
+        self.button((r.right - S(300), r.bottom - S(100), S(268), S(70)), "Close", ("sheet_close",), DIM)
+
     def draw_sheet_card(self, sh):
         S = self.S
         e = self.e
@@ -6475,6 +6509,31 @@ class Dash:
             sk = getattr(self, "map_sel", None)
             self.map_follow = None if getattr(self, "map_follow", None) == sk else sk
             e.set_status("Following" if self.map_follow else "Stopped following")
+            self.dirty = True
+        elif kind == "remoteapi":
+            on = str(CFG.get("remote_api", "off")).lower() in ("on", "yes", "true", "1")
+            core.save_override({"remote_api": "off" if on else "on"})
+            aw = getattr(e, "away", None) or {}
+            if aw.get("state") == "Running":
+                asyncio.create_task(e.away_cmd("refunnel"))
+            e.set_status("Phone app " + ("off" if on else "on: tap Pair phone (QR) and scan it in the MeshHop app"))
+            self.dirty = True
+        elif kind == "remotepair":
+            rm = getattr(e, "remote", None)
+            if rm:
+                aw = getattr(e, "away", None) or {}
+                ip = (getattr(e, "pi", None) or {}).get("ip") or ""
+                port = CFG.get("remote_port", 8765)
+                host = (aw.get("dns") or "") if aw.get("state") == "Running" and aw.get("public") else ""
+                ro = len(a) > 1 and a[1] == "read"
+                code = rm.new_pair_code("read" if ro else "full")
+                url = "meshterm://pair?code=%s&lan=%s:%s" % (code, ip, port) + ("&host=" + host if host else "")
+                self.sheet = {"kind": "pairqr", "url": url, "t": time.time(), "code": code, "ro": ro}
+        elif kind == "remoteforget":
+            rm = getattr(e, "remote", None)
+            if rm:
+                rm.forget_all()
+                e.set_status("All paired phones forgotten")
             self.dirty = True
         elif kind == "trkclear":
             e.set_status(e.track_clear())
@@ -7244,8 +7303,6 @@ class Dash:
                 self.handle(ev)
             self.remote_events()
             self.key_tick()
-            if self.scr is not None:
-                self.vnc.tick(self.scr)
             if self.sleep_check():
                 await asyncio.sleep(0.15)
                 continue

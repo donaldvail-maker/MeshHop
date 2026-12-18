@@ -70,6 +70,14 @@ def handle(ev):
     r = subprocess.run(["rclone", "copy", path, f"gdrive:MeshTerm/{folder}", "--retries", "5", "--timeout", "60s", "--contimeout", "20s"],
                        capture_output=True, text=True, timeout=600)
     log(f"saved {name} -> {folder}" + ("" if r.returncode == 0 else f" (Drive copy failed: {r.stderr.strip()[-200:]})"))
+    # also a trimmed, scrubbed copy in the private developer repo (best effort; never blocks or fails the report)
+    tool = os.path.join(HOME, "sdrterm", "tools", "report-to-git.py")
+    if os.path.exists(tool):
+        try:
+            g = subprocess.run([sys.executable, tool, "--kind", folder, path], capture_output=True, text=True, timeout=300)
+            log("repo copy: " + ((g.stdout + g.stderr).strip()[-200:] or "done"))
+        except Exception as e:
+            log(f"repo copy failed: {e}")
 
 
 def main():

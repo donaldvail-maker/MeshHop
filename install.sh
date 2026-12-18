@@ -76,7 +76,6 @@ install -m 755 "$SRC_DIR/meshterm.py" $APP_DIR/meshterm.py
 install -m 644 "$SRC_DIR/meshdash.py" $APP_DIR/meshdash.py
 install -m 644 "$SRC_DIR/meshlite.py" $APP_DIR/meshlite.py
 install -m 644 "$SRC_DIR/mapdl.py" $APP_DIR/mapdl.py
-install -m 644 "$SRC_DIR/vncsrv.py" $APP_DIR/vncsrv.py
 install -m 755 "$SRC_DIR/meshterm-launch" $APP_DIR/meshterm-launch
 install -m 755 "$SRC_DIR/meshterm-update" $APP_DIR/meshterm-update
 [ -f "$SRC_DIR/mapdata.py" ] && install -m 644 "$SRC_DIR/mapdata.py" $APP_DIR/mapdata.py

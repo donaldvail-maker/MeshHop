@@ -1,5 +1,59 @@
 [
  {
+  "version": "1.8.185",
+  "date": "2026-12-17",
+  "notes": "Sidebar logo says MH with a hop arc",
+  "details": [
+   "The dashboard sidebar logo now shows MH with a three-dot hop arc instead of MT."
+  ]
+ },
+ {
+  "version": "1.8.184",
+  "date": "2026-12-17",
+  "notes": "Name casing fixed: MeshHop",
+  "details": [
+   "The name is now spelled MeshHop (capital H) everywhere."
+  ]
+ },
+ {
+  "version": "1.8.183",
+  "date": "2026-12-17",
+  "notes": "MeshTerm is now MeshHop (new name; new icon follows)",
+  "details": [
+   "Every screen, the web app, the Lite interface, the installer and messages now say MeshHop instead of MeshTerm.",
+   "Behind the scenes nothing moves yet: the service, update command, folders and settings keep their old names so updates keep working. Those switch over in a later update."
+  ]
+ },
+ {
+  "version": "1.8.182",
+  "date": "2026-12-17",
+  "notes": "Screen sharing (VNC) removed from MeshTerm",
+  "details": [
+   "The Screen share button (MeshTerm Lite System screen) and the /vnc command are gone: VNC is a development tool, not for normal use.",
+   "Screen sharing for development is now the separate system-wide sdrterm-vnc service from SDRTerm (screenshare/install.sh). It shares whatever app is on the monitor and takes over MeshTerm's old VNC port and password.",
+   "vncsrv.py is no longer installed or shipped with updates."
+  ]
+ },
+ {
+  "version": "1.8.181",
+  "date": "2026-12-16",
+  "notes": "Phone app: read-only pairing, pairing code as text",
+  "details": [
+   "Phone app pairing: the pairing code is now also shown as text under the QR code (Lite and dashboard).",
+   "New Pair read-only button: a read-only phone can look at chats, nodes and info but can't send, mark read, open chats or change anything (it gets a read_only error)."
+  ]
+ },
+ {
+  "version": "1.8.180",
+  "date": "2026-12-16",
+  "notes": "Lite: Companion bridge, phone app endpoint",
+  "details": [
+   "MeshTerm Lite: new System button \"Companion bridge\" shares the radio's USB port over Wi-Fi as a TCP companion (port 5000), so other MeshCore apps with an IP connection can use it. MeshTerm chat pauses while it is on; turn it off to return.",
+   "Phone app endpoint (System > Phone app): a small WebSocket API (no web pages) so the MeshTerm phone app can chat through this Pi from anywhere, over the home network or Tailscale Funnel (no Tailscale app on the phone). Pair with a QR code; MeshTerm keeps the radio so history keeps recording. MeshTerm Lite has a Tailscale button.",
+   "Dashboard Settings > Network: Phone app switch, Pair phone (QR) and Forget paired phones."
+  ]
+ },
+ {
   "version": "1.8.179",
   "date": "2026-12-15",
   "notes": "Pi screen: \"Quit to launcher\" no longer sits on top of \"Request a feature\" on the System screen.",
