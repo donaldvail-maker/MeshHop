@@ -70,7 +70,7 @@ printf '#!/bin/sh\nexit 101\n' > "$MNT/usr/sbin/policy-rc.d"; chmod 755 "$MNT/us
 # ---------------------------------------------------------------- install ---
 say "Running the MeshHop installer inside the image"
 mkdir -p "$MNT/tmp/meshhop"
-for f in install.sh meshhop.py meshdash.py meshlite.py mapdl.py vncsrv.py mapdata.py webui.py bugreport.py report-url meshhop-launch meshhop-update update-key.pub update-url \
+for f in install.sh meshhop.py meshdash.py meshlite.py mapdl.py mapdata.py webui.py bugreport.py report-url meshhop-launch meshhop-update update-key.pub update-url \
          meshhop.conf README.md CHANGELOG.json apple-touch-icon.png icon-192.png icon-512.png favicon.png; do
   [ -f "$SRC_DIR/$f" ] && cp "$SRC_DIR/$f" "$MNT/tmp/meshhop/"
 done
