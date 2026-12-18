@@ -62,10 +62,10 @@ def report_url(cfg=None):
         return ""
 
 
-def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
+def collect(data_dir, note="", reason="manual", conf_path="/etc/meshhop.conf"):
     try:
-        import meshterm
-        meshterm.log_flush()           # buffered diagnostic lines go into the report too
+        import meshhop
+        meshhop.log_flush()           # buffered diagnostic lines go into the report too
     except Exception:
         pass
     """The report as one text document."""
@@ -88,8 +88,8 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
             f"Power:     {_run(['vcgencmd', 'get_throttled'])}  (0x0 = OK; 0x50005 etc = under-voltage)",
             f"Note:      {note or '(none)'}"]
     add("Summary", "\n".join(head))
-    add("MeshHop log (last 1200 lines)", _tail(os.path.join(data_dir, "meshterm.log"), 1200))
-    add("Service log, this boot", _run(["journalctl", "-b", "0", "-u", "meshterm", "-n", "250", "--no-pager"]))
+    add("MeshHop log (last 1200 lines)", _tail(os.path.join(data_dir, "meshhop.log"), 1200))
+    add("Service log, this boot", _run(["journalctl", "-b", "0", "-u", "meshhop", "-u", "meshterm", "-n", "250", "--no-pager"]))
     add("Previous boot, last 200 lines (what happened before the last restart)",
         _run(["journalctl", "-b", "-1", "-n", "200", "--no-pager"]))
     add("Kernel messages, this boot (USB, power, errors)",
@@ -104,7 +104,7 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
         "echo '--- where / lives'; findmnt -no SOURCE,FSTYPE,OPTIONS /; lsblk -o NAME,TRAN,SIZE,TYPE,MOUNTPOINT 2>/dev/null; echo; "
         "echo '--- swap'; cat /proc/swaps; echo; echo '--- memory pressure'; cat /proc/pressure/memory 2>/dev/null; "
         "grep -E 'pgmajfault|pswpin|pswpout' /proc/vmstat; echo; "
-        "p=$(pgrep -f 'meshdash.py|meshterm.py' | head -1); "
+        "p=$(pgrep -f 'meshdash.py|meshhop.py' | head -1); "
         "dev=$(findmnt -no SOURCE / | sed 's#/dev/##; s#p\\?[0-9]*$##'); "
         "r1=$(awk -v d=$dev '$3==d{print $4\" \"$8}' /proc/diskstats); "
         "a1=$(grep -E '^(read_bytes|write_bytes)' /proc/$p/io 2>/dev/null | tr '\\n' ' '); "
@@ -114,26 +114,26 @@ def collect(data_dir, note="", reason="manual", conf_path="/etc/meshterm.conf"):
         "m2=$(grep pgmajfault /proc/vmstat); "
         "echo \"drive $dev reads+writes before: $r1  after: $r2\"; "
         "echo \"MeshHop io before: $a1\"; echo \"MeshHop io after:  $a2\"; echo \"$m1 -> $m2\"; echo; "
-        "echo '--- files changed in the last 3 minutes'; find /var/lib/meshterm /tmp /var/log -xdev -type f -mmin -3 2>/dev/null | head -20"],
+        "echo '--- files changed in the last 3 minutes'; find /var/lib/meshhop /tmp /var/log -xdev -type f -mmin -3 2>/dev/null | head -20"],
         timeout=20))
     add("Temperature / clocks", _run(["sh", "-c", "vcgencmd measure_temp; vcgencmd measure_volts; "
                                       "timedatectl show -p NTPSynchronized"]))
     add("Network", _run(["sh", "-c", "ip -brief addr; echo; ip route | head -5"]))
-    add("Settings (/etc/meshterm.conf, passwords removed)", SECRET.sub(r"\1 (removed)", _read(conf_path)))
+    add("Settings (/etc/meshhop.conf, passwords removed)", SECRET.sub(r"\1 (removed)", _read(conf_path)))
     add("Settings changed on screen (passwords removed)",
         SECRET.sub(r"\1 (removed)", _read(os.path.join(data_dir, "settings.conf"))))
     add("Updates", _run(["sh", "-c", f"ls -la {APP_DIR}; cat {APP_DIR}/prev/VERSION 2>/dev/null"]))
     add("Map renderer log", _tail(os.path.join(data_dir, "maprender.log"), 60))
     add("MeshHop memory detail", _run(["sh", "-c",
-        "p=$(pgrep -f 'meshdash.py|meshterm.py' | head -1); [ -n \"$p\" ] || exit 0; "
+        "p=$(pgrep -f 'meshdash.py|meshhop.py' | head -1); [ -n \"$p\" ] || exit 0; "
         "grep -E '^(Rss|Pss_Anon|Pss_File)' /proc/$p/smaps_rollup; echo; "
         "awk '/^[0-9a-f]+-/{m=$0} /^Rss:/{if($2>8000) print $2\" kB  \"m}' /proc/$p/smaps | sort -rn | head -10; "
-        "echo; grep -a 'memory:' /var/lib/meshterm/meshterm.log | tail -12; "
+        "echo; grep -a 'memory:' /var/lib/meshhop/meshhop.log | tail -12; "
         "echo; cat /sys/class/drm/card*-HDMI-A-*/modes 2>/dev/null | head -3"]))
     add("Direct-message delivery (last 40)", _run(["sh", "-c",
-        "grep -a 'delivery:' /var/lib/meshterm/meshterm.log | tail -25; echo; "
-        "tail -40 /var/lib/meshterm/deliveries.jsonl 2>/dev/null; echo; "
-        "cat /var/lib/meshterm/waiting.json 2>/dev/null | head -c 2000"]))
+        "grep -a 'delivery:' /var/lib/meshhop/meshhop.log | tail -25; echo; "
+        "tail -40 /var/lib/meshhop/deliveries.jsonl 2>/dev/null; echo; "
+        "cat /var/lib/meshhop/waiting.json 2>/dev/null | head -c 2000"]))
     add("Processes", _run(["sh", "-c", "ps -eo pid,etimes,%cpu,%mem,cmd --sort=-%cpu | head -15"]))
     return "".join(sections)
 
@@ -151,11 +151,11 @@ def _hdr(text):
 def save(data_dir, text):
     folder = os.path.join(data_dir, "reports")
     os.makedirs(folder, exist_ok=True)
-    name = f"meshterm-report-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
+    name = f"meshhop-report-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
     path = os.path.join(folder, name)
     with open(path, "w") as f:
         f.write(text)
-    old = sorted(glob.glob(os.path.join(folder, "meshterm-report-*.txt")))
+    old = sorted(glob.glob(os.path.join(folder, "meshhop-report-*.txt")))
     for p in old[:-20]:   # keep the last 20
         try:
             os.remove(p)
@@ -164,7 +164,7 @@ def save(data_dir, text):
     return path
 
 
-def send(data_dir, note="", reason="manual", node="", url=None, conf_path="/etc/meshterm.conf", shot=None):
+def send(data_dir, note="", reason="manual", node="", url=None, conf_path="/etc/meshhop.conf", shot=None):
     """Collect, save a copy, and send. Returns (ok, message, saved_path)."""
     text = collect(data_dir, note, reason, conf_path)
     path = save(data_dir, text)
@@ -207,7 +207,7 @@ def send_request(text, node="", url=None):
     who = node or socket.gethostname()
     body = (f"MeshHop feature request\nFrom:    {who} ({socket.gethostname()})\nVersion: {version}\n"
             f"Time:    {datetime.datetime.now().astimezone():%Y-%m-%d %H:%M %Z}\n\n{text}\n")
-    name = f"meshterm-request-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
+    name = f"meshhop-request-{socket.gethostname()}-{datetime.datetime.now():%Y%m%d-%H%M%S}.txt"
     req = urllib.request.Request(url, data=body.encode(), method="PUT", headers={
         "Filename": name, "Title": _hdr(f"MeshHop feature request from {who}"), "Message": _hdr(text),
         "Tags": "bulb", "User-Agent": "MeshHop"})
@@ -221,7 +221,7 @@ def send_request(text, node="", url=None):
 
 def main():
     sys.path.insert(0, APP_DIR)
-    data = os.environ.get("MESHTERM_DATA", "/var/lib/meshterm")
+    data = os.environ.get("MESHHOP_DATA", "/var/lib/meshhop")
     cmd = sys.argv[1] if len(sys.argv) > 1 else "save"
     note = " ".join(sys.argv[2:])
     if cmd == "send":

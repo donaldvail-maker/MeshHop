@@ -375,7 +375,7 @@ class VncHost:
         from multiprocessing import shared_memory
         self.stop()
         try:
-            name = "meshterm-vnc-%d" % os.getpid()
+            name = "meshhop-vnc-%d" % os.getpid()
             try:
                 shared_memory.SharedMemory(name=name).unlink()   # a leftover from a crash
             except FileNotFoundError:

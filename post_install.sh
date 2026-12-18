@@ -1,22 +1,27 @@
 #!/bin/sh
 # Runs as root after an update is installed. Must be safe to run more than once.
 set -e
+# First update after the rename: move the old meshterm names to meshhop (does nothing on Pis that are already moved)
+HERE=$(dirname "$0")
+[ -f "$HERE/migrate-names.sh" ] && /bin/sh "$HERE/migrate-names.sh" || true
+# The service user is "meshhop" on new installs; Pis installed before the rename keep "meshterm"
+SVC=meshterm; id meshhop >/dev/null 2>&1 && SVC=meshhop
 # Problem reports read the system journal
-usermod -aG systemd-journal,adm meshterm 2>/dev/null || true
-U=/etc/systemd/system/meshterm.service
+usermod -aG systemd-journal,adm $SVC 2>/dev/null || true
+U=$(readlink -f /etc/systemd/system/meshhop.service)       # an alias to meshterm.service on Pis installed before the rename
 if [ -f "$U" ] && ! grep -q '^SupplementaryGroups=.*systemd-journal' "$U"; then
     sed -i 's/^SupplementaryGroups=\(.*\)$/SupplementaryGroups=\1 systemd-journal adm/' "$U"
     systemctl daemon-reload || true
 fi
 # Message sounds play through the monitor's HDMI speakers
-usermod -aG audio meshterm 2>/dev/null || true
+usermod -aG audio $SVC 2>/dev/null || true
 if [ -f "$U" ] && grep -q '^SupplementaryGroups=' "$U" && ! grep -q '^SupplementaryGroups=.*audio' "$U"; then
     sed -i 's/^SupplementaryGroups=\(.*\)$/SupplementaryGroups=\1 audio/' "$U"
     systemctl daemon-reload || true
 fi
 # Keep a small log on the SD card (it was RAM-only) so a report can show what happened
 # before a freeze or power loss
-J=/etc/systemd/journald.conf.d/meshterm.conf
+J=/etc/systemd/journald.conf.d/meshhop.conf
 if ! grep -q 'Storage=persistent' "$J" 2>/dev/null; then
     mkdir -p /etc/systemd/journald.conf.d /var/log/journal
     printf '[Journal]\nStorage=persistent\nSystemMaxUse=24M\nSyncIntervalSec=30s\n' > "$J"
@@ -31,8 +36,8 @@ CMD=/boot/firmware/cmdline.txt
 if [ -f "$CMD" ] && ! grep -q 'dwc_otg.fiq_fsm_enable=0' "$CMD"; then
     cp "$CMD" "$CMD.before-meshterm-usb-fix"
     sed -i '1 s/[[:space:]]*$/ dwc_otg.fiq_fsm_enable=0/' "$CMD"
-    touch /var/lib/meshterm/reboot-needed
-    chown meshterm:meshterm /var/lib/meshterm/reboot-needed 2>/dev/null || true
+    touch /var/lib/meshhop/reboot-needed
+    chown $SVC:$SVC /var/lib/meshhop/reboot-needed 2>/dev/null || true
 fi
 # Name more kinds of MeshCore radio /dev/meshradio (RAK4631/WisMesh and other nRF52, Seeed boards)
 R=/etc/udev/rules.d/99-meshradio.rules
@@ -51,42 +56,42 @@ EOF
     udevadm trigger --subsystem-match=tty 2>/dev/null || true
 fi
 # "Away from home" (Tailscale) is set up from the app through the updater
-SD=/etc/sudoers.d/meshterm
-if [ -f "$SD" ] && ! grep -q 'meshterm-update away' "$SD"; then
-    cp "$SD" /tmp/meshterm-sudoers.new
-    echo 'meshterm ALL=(root) NOPASSWD: /opt/meshterm/meshterm-update away *' >> /tmp/meshterm-sudoers.new
-    if visudo -cf /tmp/meshterm-sudoers.new >/dev/null 2>&1; then
-        install -m 440 /tmp/meshterm-sudoers.new "$SD"
+SD=/etc/sudoers.d/meshhop
+if [ -f "$SD" ] && ! grep -q 'meshhop-update away' "$SD"; then
+    cp "$SD" /tmp/meshhop-sudoers.new
+    echo "$SVC ALL=(root) NOPASSWD: /opt/meshhop/meshhop-update away *" >> /tmp/meshhop-sudoers.new
+    if visudo -cf /tmp/meshhop-sudoers.new >/dev/null 2>&1; then
+        install -m 440 /tmp/meshhop-sudoers.new "$SD"
     fi
-    rm -f /tmp/meshterm-sudoers.new
+    rm -f /tmp/meshhop-sudoers.new
 fi
 # Screen resolution (Settings > Screen) is changed through the updater too
-if [ -f "$SD" ] && ! grep -q 'meshterm-update screen' "$SD"; then
-    cp "$SD" /tmp/meshterm-sudoers.new
-    echo 'meshterm ALL=(root) NOPASSWD: /opt/meshterm/meshterm-update screen *' >> /tmp/meshterm-sudoers.new
-    if visudo -cf /tmp/meshterm-sudoers.new >/dev/null 2>&1; then
-        install -m 440 /tmp/meshterm-sudoers.new "$SD"
+if [ -f "$SD" ] && ! grep -q 'meshhop-update screen' "$SD"; then
+    cp "$SD" /tmp/meshhop-sudoers.new
+    echo "$SVC ALL=(root) NOPASSWD: /opt/meshhop/meshhop-update screen *" >> /tmp/meshhop-sudoers.new
+    if visudo -cf /tmp/meshhop-sudoers.new >/dev/null 2>&1; then
+        install -m 440 /tmp/meshhop-sudoers.new "$SD"
     fi
-    rm -f /tmp/meshterm-sudoers.new
+    rm -f /tmp/meshhop-sudoers.new
 fi
 # Wi-Fi (System screen / "NO NETWORK" pill) is set up through the updater too
-if [ -f "$SD" ] && ! grep -q 'meshterm-update wifi' "$SD"; then
-    cp "$SD" /tmp/meshterm-sudoers.new
-    echo 'meshterm ALL=(root) NOPASSWD: /opt/meshterm/meshterm-update wifi *' >> /tmp/meshterm-sudoers.new
-    if visudo -cf /tmp/meshterm-sudoers.new >/dev/null 2>&1; then
-        install -m 440 /tmp/meshterm-sudoers.new "$SD"
+if [ -f "$SD" ] && ! grep -q 'meshhop-update wifi' "$SD"; then
+    cp "$SD" /tmp/meshhop-sudoers.new
+    echo "$SVC ALL=(root) NOPASSWD: /opt/meshhop/meshhop-update wifi *" >> /tmp/meshhop-sudoers.new
+    if visudo -cf /tmp/meshhop-sudoers.new >/dev/null 2>&1; then
+        install -m 440 /tmp/meshhop-sudoers.new "$SD"
     fi
-    rm -f /tmp/meshterm-sudoers.new
+    rm -f /tmp/meshhop-sudoers.new
 fi
 # Flashing a radio's firmware from the app (Settings > Radio firmware) goes through the updater too
-SD=/etc/sudoers.d/meshterm
-if [ -f "$SD" ] && ! grep -q 'meshterm-update flash' "$SD"; then
-    cp "$SD" /tmp/meshterm-sudoers.new
-    echo 'meshterm ALL=(root) NOPASSWD: /opt/meshterm/meshterm-update flash *' >> /tmp/meshterm-sudoers.new
-    if visudo -cf /tmp/meshterm-sudoers.new >/dev/null 2>&1; then
-        install -m 440 /tmp/meshterm-sudoers.new "$SD"
+SD=/etc/sudoers.d/meshhop
+if [ -f "$SD" ] && ! grep -q 'meshhop-update flash' "$SD"; then
+    cp "$SD" /tmp/meshhop-sudoers.new
+    echo "$SVC ALL=(root) NOPASSWD: /opt/meshhop/meshhop-update flash *" >> /tmp/meshhop-sudoers.new
+    if visudo -cf /tmp/meshhop-sudoers.new >/dev/null 2>&1; then
+        install -m 440 /tmp/meshhop-sudoers.new "$SD"
     fi
-    rm -f /tmp/meshterm-sudoers.new
+    rm -f /tmp/meshhop-sudoers.new
 fi
 exit 0
 

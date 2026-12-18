@@ -1,7 +1,7 @@
-# MeshTerm remote app API (protocol 1)
+# MeshHop remote app API (protocol 1)
 
-A small WebSocket endpoint built into MeshTerm so the MeshTerm phone app can chat through a Pi from anywhere. It is not a
-web server: it answers only `/ws` (anything else gets 404). MeshTerm keeps the radio the whole time, so the Pi keeps
+A small WebSocket endpoint built into MeshHop so the MeshHop phone app can chat through a Pi from anywhere. It is not a
+web server: it answers only `/ws` (anything else gets 404). MeshHop keeps the radio the whole time, so the Pi keeps
 recording messages, nodes and stats while the app is connected.
 
 ## Reaching it
@@ -71,4 +71,4 @@ The Pi pings every 25 seconds; reply pongs automatically (URLSessionWebSocketTas
 ## Limits
 - One radio per Pi: chats, nodes and messages are the Pi's. Several phones can be paired and connected at the same time.
 - Adverts, trace and other radio tools are not in protocol 1.
-- Nothing is encrypted by MeshTerm itself: use `wss://` (Funnel) away from home.
+- Nothing is encrypted by MeshHop itself: use `wss://` (Funnel) away from home.

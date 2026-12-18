@@ -21,7 +21,7 @@ os.environ.setdefault("PYGAME_HIDE_SUPPORT_PROMPT", "1")
 import pygame  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import meshterm as core  # noqa: E402
+import meshhop as core  # noqa: E402
 import mapdata  # noqa: E402
 from mapdl import MapDownloads  # noqa: E402
 

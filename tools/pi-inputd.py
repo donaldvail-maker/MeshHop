@@ -11,8 +11,8 @@ def mk(name, pid, keys, rels):
     for r in rels: fcntl.ioctl(fd, UI_SET_RELBIT, r)
     os.write(fd, struct.pack("80sHHHHi", name, 3, 0x1209, pid, 1, 0) + b"\0"*(4*64*4))
     fcntl.ioctl(fd, UI_DEV_CREATE); return fd
-kfd=mk(b"meshterm-kbd", 1, range(1,120), ())
-mfd=mk(b"meshterm-mouse", 2, [0x110], (0,1,8))
+kfd=mk(b"meshhop-kbd", 1, range(1,120), ())
+mfd=mk(b"meshhop-mouse", 2, [0x110], (0,1,8))
 time.sleep(10)
 def kev(t,c,v): os.write(kfd, struct.pack("llHHi", 0, 0, t, c, v))
 def mev(t,c,v): os.write(mfd, struct.pack("llHHi", 0, 0, t, c, v))

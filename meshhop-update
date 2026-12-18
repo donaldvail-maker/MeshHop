@@ -1,17 +1,17 @@
 #!/usr/bin/python3
 """MeshHop updater.
 
-  meshterm-update check      is a newer version published? (prints one JSON line; no root needed)
-  meshterm-update install    download, verify and install the latest version (root)
-  meshterm-update usb        install the newest meshterm-update-*.mtu found on a USB stick (root)
-  meshterm-update file F.mtu install that update file (root; reinstalls even the same version - for testing)
-  meshterm-update rollback   go back to the version before the last update (root)
-  meshterm-update wifi X     Wi-Fi: status | scan | connect | forget | saved (connect/forget read JSON on stdin)
-  meshterm-update away X     "away from home" access through Tailscale: status | install | up | down (root)
+  meshhop-update check      is a newer version published? (prints one JSON line; no root needed)
+  meshhop-update install    download, verify and install the latest version (root)
+  meshhop-update usb        install the newest meshhop-update-*.mtu found on a USB stick (root)
+  meshhop-update file F.mtu install that update file (root; reinstalls even the same version - for testing)
+  meshhop-update rollback   go back to the version before the last update (root)
+  meshhop-update wifi X     Wi-Fi: status | scan | connect | forget | saved (connect/forget read JSON on stdin)
+  meshhop-update away X     "away from home" access through Tailscale: status | install | up | down (root)
 
 Updates are signed with the publisher's Ed25519 key. Only an update whose signature matches
-/opt/meshterm/update-key.pub is installed. Messages, contacts, settings and maps (all in
-/var/lib/meshterm) are never touched.
+/opt/meshhop/update-key.pub is installed. Messages, contacts, settings and maps (all in
+/var/lib/meshhop) are never touched.
 """
 import configparser
 import glob
@@ -27,15 +27,15 @@ import tempfile
 import time
 import urllib.request
 
-APP_DIR = "/opt/meshterm"
+APP_DIR = "/opt/meshhop"
 PUBKEY = os.path.join(APP_DIR, "update-key.pub")
 VERSION_FILE = os.path.join(APP_DIR, "VERSION")
 PREV_DIR = os.path.join(APP_DIR, "prev")
-DATA_DIR = "/var/lib/meshterm"
+DATA_DIR = "/var/lib/meshhop"
 PENDING = os.path.join(DATA_DIR, "update-pending")
-CONF = "/etc/meshterm.conf"
+CONF = "/etc/meshhop.conf"
 UA = "MeshHop-updater/1 (+offline MeshCore terminal)"
-USB_MNT = "/run/meshterm-usb"
+USB_MNT = "/run/meshhop-usb"
 
 
 def out(**kw):
@@ -64,7 +64,7 @@ def current_version():
     except OSError:
         pass
     try:  # fall back to the VERSION constant in the app
-        with open(os.path.join(APP_DIR, "meshterm.py")) as f:
+        with open(os.path.join(APP_DIR, "meshhop.py")) as f:
             for line in f:
                 if line.startswith("VERSION ="):
                     return line.split("=", 1)[1].strip().strip("\"'")
@@ -197,27 +197,32 @@ def install_bundle(man, bundle: bytes):
     try:
         with open(PENDING, "w") as f:
             f.write(f"{man['version']} {int(time.time())}\n")
-        shutil.chown(PENDING, "meshterm", "meshterm")
+        import pwd
+        svc = "meshhop" if any(p.pw_name == "meshhop" for p in pwd.getpwall()) else "meshterm"   # Pis installed before the rename keep "meshterm"
+        shutil.chown(PENDING, svc, svc)
     except Exception:
         pass
     out(ok=True, installed=man["version"])
     restart_app()
 
 
-LAUNCHER_REQ = "/var/lib/sdrterm/apps/meshterm/restart"
+# restart-request folders: the BandWagon launcher's, then the pre-rename one (a launcher not migrated yet still watches it)
+LAUNCHER_REQS = ("/var/lib/bandwagon/apps/meshhop/restart", "/var/lib/sdrterm/apps/meshterm/restart")
 
 
 def restart_app():
-    # Started by the SDRTerm launcher? Then ask it to restart MeshHop (starting the systemd service too would fight
+    # Started by the BandWagon launcher? Then ask it to restart MeshHop (starting the systemd service too would fight
     # the launcher's copy for the screen).
     try:
-        if os.path.isdir(os.path.dirname(LAUNCHER_REQ)) and subprocess.run(
-                ["systemctl", "is-active", "--quiet", "sdrterm-launcher"], capture_output=True).returncode == 0:
-            open(LAUNCHER_REQ, "w").close()
-            return
+        for req in LAUNCHER_REQS:
+            if os.path.isdir(os.path.dirname(req)) and any(subprocess.run(
+                    ["systemctl", "is-active", "--quiet", unit], capture_output=True).returncode == 0
+                    for unit in ("bandwagon-launcher", "sdrterm-launcher")):
+                open(req, "w").close()
+                return
     except OSError:
         pass
-    subprocess.run(["systemctl", "--no-block", "restart", "meshterm.service"], capture_output=True)
+    subprocess.run(["systemctl", "--no-block", "restart", "meshhop.service"], capture_output=True)
 
 
 def restore():
@@ -256,7 +261,7 @@ def usb():
             walk(n.get("children", []), is_usb)
     walk(json.loads(r.stdout or "{}").get("blockdevices", []))
     if not devs:
-        raise Fail("no USB stick found - plug one in with a meshterm-update-*.mtu file on it")
+        raise Fail("no USB stick found - plug one in with a meshhop-update-*.mtu file on it")
     best = None
     os.makedirs(USB_MNT, exist_ok=True)
     for d in devs:
@@ -267,7 +272,8 @@ def usb():
                 continue
             mnt, mounted_here = USB_MNT, True
         try:
-            for p in glob.glob(os.path.join(mnt, "**", "meshterm-update*.mtu"), recursive=True):
+            for p in (glob.glob(os.path.join(mnt, "**", "meshhop-update*.mtu"), recursive=True)
+                      + glob.glob(os.path.join(mnt, "**", "meshterm-update*.mtu"), recursive=True)):   # old file name
                 data = open(p, "rb").read()
                 with tarfile.open(fileobj=io.BytesIO(data), mode="r") as tf:
                     idx = tf.extractfile("latest.json").read()
@@ -283,7 +289,7 @@ def usb():
             if mounted_here:
                 subprocess.run(["umount", USB_MNT], capture_output=True)
     if not best:
-        raise Fail("no meshterm-update-*.mtu file on the USB stick")
+        raise Fail("no meshhop-update-*.mtu file on the USB stick")
     man, bundle, p = best
     if vtuple(man["version"]) <= vtuple(current_version()):
         out(ok=True, msg=f"USB has {man['version']}, already running {current_version()}")
@@ -915,12 +921,12 @@ def main():
             if os.geteuid() != 0:
                 raise Fail("must run as root (sudo)")
             if len(sys.argv) < 4:
-                raise Fail("usage: meshterm-update flash PORT FILE.uf2")
+                raise Fail("usage: meshhop-update flash PORT FILE.uf2")
             flash(sys.argv[2], sys.argv[3])
         elif cmd in ("install", "usb", "rollback", "file"):
             if os.geteuid() != 0:
                 raise Fail("must run as root (sudo)")
-            fd = os.open("/run/meshterm-update.lock", os.O_CREAT | os.O_RDWR)
+            fd = os.open("/run/meshhop-update.lock", os.O_CREAT | os.O_RDWR)
             import fcntl
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -928,7 +934,7 @@ def main():
                 raise Fail("an update is already running")
             if cmd == "file":
                 if len(sys.argv) < 3:
-                    raise Fail("usage: meshterm-update file PATH.mtu")
+                    raise Fail("usage: meshhop-update file PATH.mtu")
                 install_file(sys.argv[2])
             else:
                 {"install": install, "usb": usb, "rollback": rollback}[cmd]()

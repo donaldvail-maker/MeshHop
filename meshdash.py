@@ -36,9 +36,9 @@ import pygame  # noqa: E402
 import pygame.gfxdraw  # noqa: E402
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import meshterm as core  # noqa: E402
+import meshhop as core  # noqa: E402
 import mapdata  # noqa: E402
-from meshterm import CFG, DATA_DIR, EventType, clean, dlog, log, log_flush  # noqa: E402
+from meshhop import CFG, DATA_DIR, EventType, clean, dlog, log, log_flush  # noqa: E402
 
 # ------------------------------------------------------------------ theme ---
 BG_TOP, BG_BOT = (9, 8, 28), (30, 12, 62)
@@ -1235,7 +1235,7 @@ class Dash:
         pygame.display.flip()
         self.perf("flip", t0)
 
-    TESTING_FLAG = "/dev/shm/meshterm-testing"
+    TESTING_FLAG = "/dev/shm/meshhop-testing"
 
     def testing_on(self):
         """True while this screen is being driven remotely for a test: the flag file was touched in the last 20 s."""
@@ -3884,7 +3884,7 @@ class Dash:
                     ("confirm", "Install the update file from the USB stick?", ("update", "usb")), BLUE, not busy)
         self.button((r.x + S(22), by + S(80), bw * 2 + S(16), S(56)), "Undo last update",
                     ("confirm", "Go back to the version before the last update?", ("update", "rollback")), DIM,
-                    not busy and os.path.isdir("/opt/meshterm/prev"))
+                    not busy and os.path.isdir("/opt/meshhop/prev"))
         r = self.panel(cell(0, 2, 4), AMBER)
         self.tile_head(r, "Interface & power", AMBER)
         bw, bh = S(320), S(72)
@@ -6951,7 +6951,7 @@ class Dash:
                 # pygame leaks memory saving a JPEG into a BytesIO (~0.2 MB a frame, gigabytes over an hour
                 # of remote viewing). Saving to a file in RAM (/dev/shm) doesn't leak.
                 path = os.path.join("/dev/shm" if os.path.isdir("/dev/shm") else core.DATA_DIR,
-                                    f"meshterm-frame-{os.getpid()}.jpg")
+                                    f"meshhop-frame-{os.getpid()}.jpg")
                 pygame.image.save(surf, path)
                 with open(path, "rb") as f:
                     self.frame = f.read()
@@ -7267,8 +7267,8 @@ class Dash:
 
     # -------------------------------------------------- main loop
     def perf(self, kind, t0):
-        """Frame timings, written to /tmp/meshterm-perf every 10 s while that file exists (for tuning)."""
-        if not os.path.exists("/tmp/meshterm-perf"):
+        """Frame timings, written to /tmp/meshhop-perf every 10 s while that file exists (for tuning)."""
+        if not os.path.exists("/tmp/meshhop-perf"):
             return
         p = self.__dict__.setdefault("_perf", {"t": time.time()})
         p.setdefault(kind, []).append((time.perf_counter() - t0) * 1000)
@@ -7276,7 +7276,7 @@ class Dash:
             out = [f"{k}: n={len(v)} avg={sum(v) / len(v):.1f}ms max={max(v):.1f}ms"
                    for k, v in p.items() if k != "t" and v]
             try:
-                with open("/tmp/meshterm-perf", "a") as f:
+                with open("/tmp/meshhop-perf", "a") as f:
                     f.write(time.strftime("%H:%M:%S ") + "  ".join(out) + "\n")
             except OSError:
                 pass

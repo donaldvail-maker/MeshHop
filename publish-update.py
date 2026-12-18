@@ -1,12 +1,12 @@
 #!/usr/bin/python3
-"""Publish a MeshHop update (run on the build Pi, in the meshterm folder).
+"""Publish a MeshHop update (run on the build Pi, in the meshhop folder).
 
     ./publish-update.py                      (release notes come from CHANGELOG.json)
     ./publish-update.py --notes "Summary" --detail "Change 1" --detail "Change 2"
 
-Packs the app files, signs the update with ~/.meshterm-signing/update-key.pem, uploads it to
-Google Drive (gdrive:MeshTerm/updates, via rclone) and writes meshterm-update-<version>.mtu for
-installing from a USB stick. The version comes from VERSION = "..." in meshterm.py - bump it first.
+Packs the app files, signs the update with ~/.meshhop-signing/update-key.pem, uploads it to
+Google Drive (gdrive:MeshHop/updates, via rclone) and writes meshhop-update-<version>.mtu for
+installing from a USB stick. The version comes from VERSION = "..." in meshhop.py - bump it first.
 """
 import argparse
 import base64
@@ -17,16 +17,27 @@ import json
 import os
 import re
 import subprocess
+import shutil
 import sys
 import tarfile
 import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-KEY = os.path.expanduser("~/.meshterm-signing/update-key.pem")
-REMOTE = "gdrive:MeshTerm/updates"
-FILES = {"meshterm.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "meshterm-launch": "755", "meshterm-update": "755",
+KEY = os.path.expanduser("~/.meshhop-signing/update-key.pem")
+def _drive_folder(sub):
+    """gdrive:MeshHop/<sub>, or the old gdrive:MeshTerm/<sub> until the Drive folder has been renamed."""
+    import subprocess
+    try:
+        out = subprocess.run(["rclone", "lsf", "--dirs-only", "gdrive:"], capture_output=True, text=True, timeout=60).stdout.split()
+    except (OSError, subprocess.SubprocessError):
+        out = []
+    return "gdrive:%s/%s" % ("MeshTerm" if "MeshTerm/" in out and "MeshHop/" not in out else "MeshHop", sub)
+
+
+REMOTE = _drive_folder("updates")
+FILES = {"meshhop.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "meshhop-launch": "755", "meshhop-update": "755",
          "mapdata.py": "644", "webui.py": "644", "remoteapi.py": "644", "bugreport.py": "644", "update-url": "644",
-         "report-url": "644", "custom-fw-url": "644", "CHANGELOG.json": "644",
+         "report-url": "644", "custom-fw-url": "644", "migrate-names.sh": "755", "CHANGELOG.json": "644",
          "apple-touch-icon.png": "644", "icon-192.png": "644", "icon-512.png": "644", "favicon.png": "644"}
 APT = ["python3-pygame", "libegl1", "libegl-mesa0", "libgles2", "libgl1-mesa-dri", "fonts-dejavu-core",
        "fonts-noto-core", "fonts-noto-color-emoji", "python3-qrcode", "openssl"]
@@ -58,7 +69,7 @@ def main():
     ap.add_argument("--detail", action="append", default=[], help="a detailed change (repeat for each)")
     ap.add_argument("--no-upload", action="store_true", help="only build the USB file")
     a = ap.parse_args()
-    src = open(os.path.join(HERE, "meshterm.py")).read()
+    src = open(os.path.join(HERE, "meshhop.py")).read()
     version = re.search(r'^VERSION = "([^"]+)"', src, re.M).group(1)
     # release notes: every version's notes and detailed changes, newest first. Write them in
     # CHANGELOG.json before publishing (or use --notes / --detail); they ship with the update.
@@ -102,13 +113,13 @@ def main():
     bundle = buf.getvalue()
     dist = os.path.join(HERE, "dist")
     os.makedirs(dist, exist_ok=True)
-    bpath = os.path.join(dist, "meshterm-update.tar.gz")
+    bpath = os.path.join(dist, "meshhop-update.tar.gz")
     open(bpath, "wb").write(bundle)
     bundle_url = ""
     if not a.no_upload:
         print(f"Uploading version {version} ({len(bundle) // 1024} KB)...")
-        rclone("copyto", bpath, f"{REMOTE}/meshterm-update.tar.gz")
-        bundle_url = ("https://drive.usercontent.google.com/download?id=" + drive_id("meshterm-update.tar.gz") +
+        rclone("copyto", bpath, f"{REMOTE}/meshhop-update.tar.gz")
+        bundle_url = ("https://drive.usercontent.google.com/download?id=" + drive_id("meshhop-update.tar.gz") +
                       "&export=download&confirm=t")
     manifest = json.dumps({"version": version, "date": datetime.date.today().isoformat(), "notes": notes,
                            "changes": changes[:30],
@@ -117,13 +128,15 @@ def main():
     index = json.dumps({"manifest": manifest, "sig": base64.b64encode(sign(manifest.encode())).decode()}).encode()
     ipath = os.path.join(dist, "latest.json")
     open(ipath, "wb").write(index)
-    usb = os.path.join(dist, f"meshterm-update-{version}.mtu")
+    usb = os.path.join(dist, f"meshhop-update-{version}.mtu")
     with tarfile.open(usb, "w") as tf:
         tf.add(ipath, arcname="latest.json")
         tf.add(bpath, arcname="bundle.tar.gz")
+    shutil.copyfile(usb, os.path.join(dist, f"meshterm-update-{version}.mtu"))      # old name: Pis not updated yet look for it on USB
     if not a.no_upload:
         rclone("copyto", ipath, f"{REMOTE}/latest.json")
-        rclone("copyto", usb, f"{REMOTE}/meshterm-update-{version}.mtu")
+        rclone("copyto", usb, f"{REMOTE}/meshhop-update-{version}.mtu")
+        rclone("copyto", usb, f"{REMOTE}/meshterm-update-{version}.mtu")      # same file under the old name, for Pis not updated yet
         print(f"Published {version}. Pis will see it at their next check (or System > Check now).")
     print(f"USB update file: {usb}")
 

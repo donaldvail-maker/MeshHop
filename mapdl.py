@@ -6,9 +6,9 @@ import subprocess
 import sys
 import time
 
-import meshterm as core
+import meshhop as core
 import mapdata
-from meshterm import log
+from meshhop import log
 
 
 class MapDownloads:
