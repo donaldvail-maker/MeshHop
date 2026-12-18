@@ -1,15 +1,15 @@
-MeshTerm Source-Available License
+MeshHop Source-Available License
 
-Copyright (c) 2026 The MeshTerm developer. All rights reserved.
+Copyright (c) 2026 The MeshHop developer. All rights reserved.
 
-This license applies to MeshTerm version 1.8.166 and every later version of
+This license applies to MeshHop version 1.8.166 and every later version of
 this software, its source code and its documentation (the "Software").
 Earlier versions that were published under the MIT License stay under that
 license for those versions only.
 
 1. You may
    a. read and study the source code;
-   b. install and run the Software, as released through the official MeshTerm
+   b. install and run the Software, as released through the official MeshHop
       update channel or built from this repository, for your own use on your
       own devices;
    c. keep a private copy of the repository for your own use, and propose
