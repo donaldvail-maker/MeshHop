@@ -2153,15 +2153,23 @@ class Dash:
             if procs:                                         # who is using the CPU: one stacked bar plus a legend
                 cols = (CYAN, PURPLE, AMBER, MAGENTA)
                 sb = pygame.Rect(r.x + S(20), y + S(4), r.w - S(40), S(12))
-                pygame.draw.rect(self.scr, tuple(int(q * 0.2) for q in CYAN), sb, border_radius=S(6))
-                x = sb.x
+                strip = pygame.Surface(sb.size, pygame.SRCALPHA)       # draw flat, then round the whole strip once
+                strip.fill(tuple(int(q * 0.2) for q in CYAN) + (255,))
+                x = 0.0
                 for i, pr in enumerate(procs):
-                    w = max(S(3), int(sb.w * min(pr["p"], 100) / 100))
-                    pygame.draw.rect(self.scr, cols[i % 4], (x, sb.y, min(w, sb.right - x), sb.h),
-                                     border_radius=S(6) if i == 0 else 0)
+                    w = max(S(3), sb.w * min(pr["p"], 100) / 100)
+                    x0, x1 = int(round(x)), min(sb.w, int(round(x + w)))
+                    if x1 > x0:
+                        strip.fill(tuple(cols[i % 4])[:3] + (255,), (x0, 0, x1 - x0, sb.h))
+                        if x0 > 0:                                      # thin dark seam so neighbours stay distinct
+                            strip.fill((0, 0, 0, 255), (x0, 0, 1, sb.h))
                     x += w
-                    if x >= sb.right:
+                    if x >= sb.w:
                         break
+                mask = pygame.Surface(sb.size, pygame.SRCALPHA)
+                pygame.draw.rect(mask, (255, 255, 255, 255), mask.get_rect(), border_radius=S(6))
+                strip.blit(mask, (0, 0), special_flags=pygame.BLEND_RGBA_MIN)
+                self.scr.blit(strip, sb.topleft)
                 y += S(22)
                 colw = (r.w - S(40)) // 2
                 for i, pr in enumerate(procs):
