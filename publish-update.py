@@ -4,9 +4,16 @@
     ./publish-update.py                      (release notes come from CHANGELOG.json)
     ./publish-update.py --notes "Summary" --detail "Change 1" --detail "Change 2"
 
-Packs the app files, signs the update with ~/.meshhop-signing/update-key.pem, uploads it to
-Google Drive (gdrive:MeshHop/updates, via rclone) and writes meshhop-update-<version>.mtu for
-installing from a USB stick. The version comes from VERSION = "..." in meshhop.py - bump it first.
+Packs the app files, signs the update with ~/.meshhop-signing/update-key.pem and publishes it as a GitHub release
+(vVERSION in donaldvail-maker/MeshHop, with latest.json, meshhop-update.tar.gz and the .mtu file as assets; needs the
+gh tool logged in), and writes meshhop-update-<version>.mtu for installing from a USB stick. The version comes from
+VERSION = "..." in meshhop.py - bump it first.
+
+    --target github   (default) GitHub release only
+    --target drive    old channel only: gdrive:MeshHop/updates via rclone
+    --target both     the one-time transition release: same bundle on GitHub and on Drive. Pis still reading Drive get
+                      it, and it carries the GitHub address, so from then on they read GitHub.
+    --no-upload       only build dist/ (bundle, latest.json, .mtu)
 """
 import argparse
 import base64
@@ -24,6 +31,10 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 KEY = os.path.expanduser("~/.meshhop-signing/update-key.pem")
+REPO = "donaldvail-maker/MeshHop"
+GITHUB_URL = f"https://github.com/{REPO}/releases/latest/download/latest.json"   # shipped to Pis as /opt/meshhop/update-url
+
+
 def _drive_folder(sub):
     """gdrive:MeshHop/<sub>, or the old gdrive:MeshTerm/<sub> until the Drive folder has been renamed."""
     import subprocess
@@ -34,13 +45,16 @@ def _drive_folder(sub):
     return "gdrive:%s/%s" % ("MeshTerm" if "MeshTerm/" in out and "MeshHop/" not in out else "MeshHop", sub)
 
 
-REMOTE = _drive_folder("updates")
 FILES = {"meshhop.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "meshhop-launch": "755", "meshhop-update": "755",
-         "mapdata.py": "644", "webui.py": "644", "remoteapi.py": "644", "bugreport.py": "644", "update-url": "644",
+         "mapdata.py": "644", "webui.py": "644", "remoteapi.py": "644", "bugreport.py": "644",
          "report-url": "644", "custom-fw-url": "644", "migrate-names.sh": "755", "CHANGELOG.json": "644",
          "apple-touch-icon.png": "644", "icon-192.png": "644", "icon-512.png": "644", "favicon.png": "644"}
 APT = ["python3-pygame", "libegl1", "libegl-mesa0", "libgles2", "libgl1-mesa-dri", "fonts-dejavu-core",
        "fonts-noto-core", "fonts-noto-color-emoji", "python3-qrcode", "openssl"]
+
+
+def remote():
+    return _drive_folder("updates")
 
 
 def rclone(*args, capture=False):
@@ -48,7 +62,7 @@ def rclone(*args, capture=False):
 
 
 def drive_id(name):
-    r = rclone("lsjson", REMOTE, capture=True)
+    r = rclone("lsjson", remote(), capture=True)
     for d in json.loads(r.stdout):
         if d["Name"] == name:
             return d["ID"]
@@ -68,6 +82,7 @@ def main():
     ap.add_argument("--notes", default="", help="one-line summary (default: from CHANGELOG.json)")
     ap.add_argument("--detail", action="append", default=[], help="a detailed change (repeat for each)")
     ap.add_argument("--no-upload", action="store_true", help="only build the USB file")
+    ap.add_argument("--target", choices=["github", "drive", "both"], default="github", help="where to publish (default github)")
     a = ap.parse_args()
     src = open(os.path.join(HERE, "meshhop.py")).read()
     version = re.search(r'^VERSION = "([^"]+)"', src, re.M).group(1)
@@ -103,6 +118,11 @@ def main():
             data = open(p, "rb").read()
             files[name] = {"sha256": hashlib.sha256(data).hexdigest(), "mode": mode}
             tf.add(p, arcname=name)
+        url = (GITHUB_URL + "\n").encode()                     # the update address always comes from here, never a local file
+        files["update-url"] = {"sha256": hashlib.sha256(url).hexdigest(), "mode": "644"}
+        ti = tarfile.TarInfo("update-url")
+        ti.size = len(url)
+        tf.addfile(ti, io.BytesIO(url))
         hook = os.path.join(HERE, "post_install.sh")
         if os.path.exists(hook):
             tf.add(hook, arcname="post_install.sh")
@@ -115,28 +135,44 @@ def main():
     os.makedirs(dist, exist_ok=True)
     bpath = os.path.join(dist, "meshhop-update.tar.gz")
     open(bpath, "wb").write(bundle)
-    bundle_url = ""
-    if not a.no_upload:
-        print(f"Uploading version {version} ({len(bundle) // 1024} KB)...")
-        rclone("copyto", bpath, f"{REMOTE}/meshhop-update.tar.gz")
-        bundle_url = ("https://drive.usercontent.google.com/download?id=" + drive_id("meshhop-update.tar.gz") +
-                      "&export=download&confirm=t")
-    manifest = json.dumps({"version": version, "date": datetime.date.today().isoformat(), "notes": notes,
-                           "changes": changes[:30],
-                           "bundle_url": bundle_url, "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
-                           "bundle_size": len(bundle), "apt": APT})
-    index = json.dumps({"manifest": manifest, "sig": base64.b64encode(sign(manifest.encode())).decode()}).encode()
-    ipath = os.path.join(dist, "latest.json")
-    open(ipath, "wb").write(index)
+    tag = "v" + version
+    gh_bundle_url = f"https://github.com/{REPO}/releases/download/{tag}/meshhop-update.tar.gz"
+
+    def signed_index(bundle_url):
+        manifest = json.dumps({"version": version, "date": datetime.date.today().isoformat(), "notes": notes,
+                               "changes": changes[:30],
+                               "bundle_url": bundle_url, "bundle_sha256": hashlib.sha256(bundle).hexdigest(),
+                               "bundle_size": len(bundle), "apt": APT})
+        return json.dumps({"manifest": manifest, "sig": base64.b64encode(sign(manifest.encode())).decode()}).encode()
+
+    ipath = os.path.join(dist, "latest.json")             # the GitHub copy; also what the USB file carries
+    open(ipath, "wb").write(signed_index(gh_bundle_url))
     usb = os.path.join(dist, f"meshhop-update-{version}.mtu")
     with tarfile.open(usb, "w") as tf:
         tf.add(ipath, arcname="latest.json")
         tf.add(bpath, arcname="bundle.tar.gz")
     shutil.copyfile(usb, os.path.join(dist, f"meshterm-update-{version}.mtu"))      # old name: Pis not updated yet look for it on USB
     if not a.no_upload:
-        rclone("copyto", ipath, f"{REMOTE}/latest.json")
-        rclone("copyto", usb, f"{REMOTE}/meshhop-update-{version}.mtu")
-        rclone("copyto", usb, f"{REMOTE}/meshterm-update-{version}.mtu")      # same file under the old name, for Pis not updated yet
+        if a.target in ("github", "both"):
+            print(f"Publishing {tag} on GitHub ({len(bundle) // 1024} KB)...")
+            assets = [ipath, bpath, usb]
+            if subprocess.run(["gh", "release", "view", tag, "-R", REPO], capture_output=True).returncode == 0:
+                subprocess.run(["gh", "release", "upload", tag, "-R", REPO, "--clobber", *assets], check=True)
+            else:
+                subprocess.run(["gh", "release", "create", tag, "-R", REPO, "--title", f"MeshHop {version}",
+                                "--notes", _txt(entry.get("notes", "")) + "".join("\n- " + d for d in entry.get("details", [])),
+                                *assets], check=True)
+        if a.target in ("drive", "both"):
+            REMOTE = remote()
+            print(f"Uploading version {version} to Drive...")
+            rclone("copyto", bpath, f"{REMOTE}/meshhop-update.tar.gz")
+            dpath = os.path.join(dist, "latest-drive.json")
+            drive_url = ("https://drive.usercontent.google.com/download?id=" + drive_id("meshhop-update.tar.gz") +
+                         "&export=download&confirm=t")
+            open(dpath, "wb").write(signed_index(drive_url))
+            rclone("copyto", dpath, f"{REMOTE}/latest.json")
+            rclone("copyto", usb, f"{REMOTE}/meshhop-update-{version}.mtu")
+            rclone("copyto", usb, f"{REMOTE}/meshterm-update-{version}.mtu")      # same file under the old name, for Pis not updated yet
         print(f"Published {version}. Pis will see it at their next check (or System > Check now).")
     print(f"USB update file: {usb}")
 
