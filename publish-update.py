@@ -47,7 +47,7 @@ def _drive_folder(sub):
 
 FILES = {"meshhop.py": "755", "meshdash.py": "644", "meshlite.py": "644", "mapdl.py": "644", "meshhop-launch": "755", "meshhop-update": "755",
          "mapdata.py": "644", "webui.py": "644", "remoteapi.py": "644", "bugreport.py": "644",
-         "report-url": "644", "custom-fw-url": "644", "migrate-names.sh": "755", "CHANGELOG.json": "644",
+         "report-url": "644", "custom-fw-url": "644", "migrate-names.sh": "755", "bootstrap-updaters.py": "755", "CHANGELOG.json": "644",
          "apple-touch-icon.png": "644", "icon-192.png": "644", "icon-512.png": "644", "favicon.png": "644"}
 APT = ["python3-pygame", "libegl1", "libegl-mesa0", "libgles2", "libgl1-mesa-dri", "fonts-dejavu-core",
        "fonts-noto-core", "fonts-noto-color-emoji", "python3-qrcode", "openssl"]

@@ -98,5 +98,7 @@ fi
 for C in /etc/meshhop.conf /etc/meshterm.conf; do
     [ -f "$C" ] && sed -i '/^update_url[[:space:]]*=.*\(drive\.google\|drive\.usercontent\.google\|docs\.google\)/d' "$C"
 done
+# One time: put the nightly auto-updaters on the Launcher and BandWagon apps if this Pi has them but not their updaters
+[ -f "$HERE/bootstrap-updaters.py" ] && timeout 1200 /usr/bin/python3 "$HERE/bootstrap-updaters.py" || true
 exit 0
 
