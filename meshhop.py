@@ -63,7 +63,7 @@ import time
 import traceback
 from collections import deque
 
-VERSION = "1.8.191"
+VERSION = "1.8.192"
 UPDATER = "/opt/meshhop/meshhop-update"
 
 
@@ -105,7 +105,7 @@ DEFAULTS = {
     "radio_preset": "usa",     # usa, or custom "freq,bw,sf,cr" (e.g. 910.525,62.5,7,5), or "leave"
 }
 
-LAUNCHER = bool(os.environ.get("BANDWAGON_LAUNCHER"))        # started by the BandWagon launcher, not by systemd
+LAUNCHER = bool(os.environ.get("BANDWAGON_LAUNCHER") or os.environ.get("SDRTERM_LAUNCHER"))   # started by the launcher (old launchers still set SDRTERM_LAUNCHER), not by systemd
 
 RADIO_PRESETS = {               # MeshCore regional presets: (MHz, kHz, SF, CR)
     "usa": (910.525, 62.5, 7, 5),   # USA/Canada (Recommended)

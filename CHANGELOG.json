@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.8.192",
+  "date": "2026-12-19",
+  "notes": "Fixed the missing Quit to launcher button",
+  "details": [
+   "Pis that still have the older launcher showed Exit to a login shell instead of Quit to the launcher menu. Both launcher versions now work."
+  ]
+ },
+ {
   "version": "1.8.191",
   "date": "2026-12-19",
   "notes": "Launcher and BandWagon now update themselves too",
