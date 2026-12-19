@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.8.189",
+  "date": "2026-12-19",
+  "notes": "Cleaner process usage bar",
+  "details": [
+   "The process usage bar now has clean segment edges and rounded ends."
+  ]
+ },
+ {
   "version": "1.8.188",
   "date": "2026-12-18",
   "notes": "Internal names are now MeshHop (files, folders, service)",
