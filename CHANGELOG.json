@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.8.190",
+  "date": "2026-12-19",
+  "notes": "Updates now come from GitHub",
+  "details": [
+   "MeshHop now checks GitHub releases for updates instead of Google Drive. This update moves your Pi over by itself; nothing else changes. Messages, contacts, settings and maps are untouched."
+  ]
+ },
+ {
   "version": "1.8.189",
   "date": "2026-12-19",
   "notes": "Cleaner process usage bar",

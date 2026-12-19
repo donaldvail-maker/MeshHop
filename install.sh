@@ -89,7 +89,8 @@ for f in apple-touch-icon.png icon-192.png icon-512.png favicon.png; do [ -f "$S
 [ -f "$SRC_DIR/bugreport.py" ] && install -m 644 "$SRC_DIR/bugreport.py" $APP_DIR/bugreport.py
 [ -f "$SRC_DIR/report-url" ] && install -m 644 "$SRC_DIR/report-url" $APP_DIR/report-url
 install -m 644 "$SRC_DIR/update-key.pub" $APP_DIR/update-key.pub
-install -m 644 "$SRC_DIR/update-url" $APP_DIR/update-url
+echo "https://github.com/donaldvail-maker/MeshHop/releases/latest/download/latest.json" > $APP_DIR/update-url   # updates come from GitHub releases
+chmod 644 $APP_DIR/update-url
 sed -n 's/^VERSION = "\(.*\)"/\1/p' "$SRC_DIR/meshhop.py" > $APP_DIR/VERSION
 [ -d $APP_DIR/venv ] || python3 -m venv $APP_DIR/venv
 $APP_DIR/venv/bin/pip install --upgrade pip

@@ -73,7 +73,17 @@ def current_version():
     return "0"
 
 
-def update_url():
+# Updates come from GitHub releases (latest.json is a release asset). Older installs read a Google Drive link from
+# /etc/meshhop.conf or /opt/meshhop/update-url; that link is kept only as a fallback, and the GitHub address always
+# comes first, so a Pi that is still pointed at Drive moves over by itself.
+DEFAULT_URL = "https://github.com/donaldvail-maker/MeshHop/releases/latest/download/latest.json"
+
+
+def is_legacy_url(url):
+    return any(h in url for h in ("drive.google.com", "drive.usercontent.google.com", "docs.google.com"))
+
+
+def configured_url():
     cp = configparser.ConfigParser()
     cp.read(CONF)
     url = cp.get("meshterm", "update_url", fallback="").strip()
@@ -84,6 +94,27 @@ def update_url():
         except OSError:
             url = ""
     return url
+
+
+def update_urls():
+    """Where to look, best first: the configured address (GitHub, or a test server), else the GitHub default, then Drive."""
+    cfg = configured_url()
+    if cfg and not is_legacy_url(cfg):
+        return [cfg]
+    return [DEFAULT_URL] + ([cfg] if cfg else [])
+
+
+def fetch_manifest():
+    """The newest signed manifest from the first address that answers with a good signature."""
+    err = None
+    for url in update_urls():
+        try:
+            return read_index(fetch(url, limit=1024 * 1024))
+        except Fail as e:
+            err = err or e
+        except OSError as e:        # urllib errors (HTTP 404 before the first release, no network) are OSErrors
+            err = err or Fail("couldn't reach the update server: %s" % e)
+    raise err or Fail("no update address")
 
 
 def fetch(url, limit=200 * 1024 * 1024, timeout=30):
@@ -123,10 +154,7 @@ def read_index(raw: bytes):
 
 
 def check():
-    url = update_url()
-    if not url:
-        raise Fail("no update_url configured")
-    man = read_index(fetch(url, limit=1024 * 1024))
+    man = fetch_manifest()
     cur = current_version()
     out(ok=True, current=cur, latest=man.get("version"), notes=man.get("notes", ""),
         date=man.get("date", ""), available=vtuple(man.get("version")) > vtuple(cur),
@@ -236,11 +264,8 @@ def restore():
 
 
 def install():
-    url = update_url()
-    if not url:
-        raise Fail("no update_url configured")
     progress("Checking for the latest version")
-    man = read_index(fetch(url, limit=1024 * 1024))
+    man = fetch_manifest()
     if vtuple(man.get("version")) <= vtuple(current_version()):
         out(ok=True, msg=f"Already up to date ({current_version()})")
         return

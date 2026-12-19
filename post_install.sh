@@ -93,5 +93,10 @@ if [ -f "$SD" ] && ! grep -q 'meshhop-update flash' "$SD"; then
     fi
     rm -f /tmp/meshhop-sudoers.new
 fi
+# Updates now come from GitHub releases: an old Google Drive update address saved in the settings file would keep a Pi
+# on Drive, so drop it (the updater also ignores one and keeps Drive only as a fallback)
+for C in /etc/meshhop.conf /etc/meshterm.conf; do
+    [ -f "$C" ] && sed -i '/^update_url[[:space:]]*=.*\(drive\.google\|drive\.usercontent\.google\|docs\.google\)/d' "$C"
+done
 exit 0
 
