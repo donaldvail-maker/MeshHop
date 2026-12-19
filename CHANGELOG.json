@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.8.191",
+  "date": "2026-12-19",
+  "notes": "Launcher and BandWagon now update themselves too",
+  "details": [
+   "If this Pi has the Launcher or BandWagon, this update sets them up to update themselves from GitHub every night. Pis without them are not touched."
+  ]
+ },
+ {
   "version": "1.8.190",
   "date": "2026-12-19",
   "notes": "Updates now come from GitHub",
